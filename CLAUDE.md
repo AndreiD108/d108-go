@@ -105,11 +105,11 @@ doctor/                  The report behind every tool's doctor command
   doctor.go              Item/Section/Report, Add hook, Build (program, logging, telemetry probe), Text, ordered MarshalJSON
   doctor_test.go         Env to items, logger in ctx wins, fallback, today's file, tracing switch, probe, Add order, text and JSON
 config/                  Settings (section 9.5): config.json then the environment through go-envconfig, one parser for both
-  load.go                Package doc (precedence, file values as variable strings), Prefix option (no trailing underscore), Load, error classing
+  load.go                Package doc (precedence, file values as variable strings), Prefix option (no trailing underscore), Load, error classing (no secret value in a failure)
   fields.go              The struct walk: a setting is a field with json and env tags; tag parsing; the env-then-file Lookuper, resolved so far
-  file.go                config.json to parser strings per setting; unknown keys and wrong shapes are usage failures
+  file.go                config.json to parser strings per setting; the 1 MiB cap, unknown and dotted keys and wrong shapes are usage failures
   doctor.go              The "settings" section: a snapshot at Load with value and source; secret fields as set or unset; the error item on a failed Load
-  config_test.go         Precedence matrix, Prefix(""), every error message, bad structs panic, embedded and pointers
+  config_test.go         Precedence matrix, Prefix(""), every error message, the size cap, secret values redacted, bad structs panic, embedded and pointers
   doctor_test.go         Doctor items and sources, secret fields and groups, the settings section after a failed Load
 secrets/                 One encrypted file of names and values (section 9.5): AES-256-GCM, HKDF over a key file and the machine id
   store.go               Package doc, Store (Open, Save, Load, Delete, Names), read and write through atomicfile, failure classes

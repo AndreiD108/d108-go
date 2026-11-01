@@ -14,18 +14,25 @@ import (
 	"github.com/AndreiD108/d108-go/failure"
 )
 
+// MaxFileSize is the largest config.json Load reads; a larger file is a usage failure.
+const MaxFileSize = 1 << 20
+
 // readFile reads config.json and returns every setting it gives as the string the parser
-// takes: the value a variable would hold. A missing file gives an empty map. A file that is
-// not a JSON object, a key that is no setting, or a value of the wrong shape is a usage
-// failure naming the file and the key.
+// takes: the value a variable would hold. A missing file gives an empty map. A file over
+// MaxFileSize, a file that is not a JSON object, a key that is no setting, a key with a dot
+// in it, or a value of the wrong shape is a usage failure naming the file and the key.
 func readFile(path string, fields []*field) (map[string]string, error) {
-	data, err := os.ReadFile(path)
+	data, err := readCapped(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return map[string]string{}, nil
 	}
 	if err != nil {
 		return nil, failure.Wrap(err, failure.Usage, "cannot read "+path+": "+err.Error(),
 			"fix the file's permissions or remove it", "file", path)
+	}
+	if len(data) > MaxFileSize {
+		return nil, failure.New(failure.Usage, path+" is larger than 1 MiB",
+			"shrink the file; settings do not need that much", "file", path)
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
@@ -55,6 +62,9 @@ func readFile(path string, fields []*field) (map[string]string, error) {
 		}
 		s, err := toString(v, f)
 		if err != nil {
+			if f.secret {
+				err = errors.New("the value has the wrong shape or an item contains the delimiter")
+			}
 			return nil, failure.New(failure.Usage,
 				fmt.Sprintf("key %s in %s: %v", f.key, path, err),
 				"fix key "+f.key+" in "+path, "file", path, "key", f.key)
@@ -67,6 +77,19 @@ func readFile(path string, fields []*field) (map[string]string, error) {
 			"fix the keys in the file", "file", path)
 	}
 	return values, nil
+}
+
+// readCapped reads at most MaxFileSize+1 bytes of the file, so a huge file costs one byte
+// over the cap, not its size, and the caller can tell it apart from one at the cap.
+func readCapped(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxFileSize+1))
+	// The file was only read; a close error loses nothing.
+	_ = f.Close()
+	return data, err
 }
 
 // lookupPath walks nested objects. A non-object on the way is "not set"; readFile reports
@@ -86,8 +109,10 @@ func lookupPath(top map[string]any, path []string) (any, bool) {
 	return cur, true
 }
 
-// badKeys lists, sorted, the dotted keys in the file that name no setting and the group keys
-// whose value is not an object. known maps a key to true for a setting, false for a group.
+// badKeys lists, sorted, the dotted keys in the file that name no setting, the keys with a
+// dot in them (a dotted key would match a nested setting's path and its value would be
+// lost, so one spelling per file holds) and the group keys whose value is not an object.
+// known maps a key to true for a setting, false for a group.
 func badKeys(obj map[string]any, path []string, known map[string]bool) []string {
 	var out []string
 	for k, v := range obj {
@@ -95,6 +120,8 @@ func badKeys(obj map[string]any, path []string, known map[string]bool) []string 
 		key := strings.Join(p, ".")
 		leaf, ok := known[key]
 		switch {
+		case strings.Contains(k, "."):
+			out = append(out, "key "+key+" must be nested: "+nestedSpelling(k))
 		case !ok:
 			out = append(out, "key "+key+" is no setting")
 		case leaf:
@@ -110,6 +137,22 @@ func badKeys(obj map[string]any, path []string, known map[string]bool) []string 
 	}
 	sort.Strings(out)
 	return out
+}
+
+// nestedSpelling writes a dotted key as the objects it stands for: "sync.interval" is
+// `"sync": {"interval": ...}`.
+func nestedSpelling(dotted string) string {
+	parts := strings.Split(dotted, ".")
+	var b strings.Builder
+	for i, p := range parts {
+		if i > 0 {
+			b.WriteString(": {")
+		}
+		fmt.Fprintf(&b, "%q", p)
+	}
+	b.WriteString(": ...")
+	b.WriteString(strings.Repeat("}", len(parts)-1))
+	return b.String()
 }
 
 // toString renders a file value as the parser's input: scalars as their JSON text, lists

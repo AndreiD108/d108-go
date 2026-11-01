@@ -294,6 +294,27 @@ func TestErrors(t *testing.T) {
 			message: []string{"setting key is required"},
 			next:    []string{"set key key in ", "config.json", "SAMPLE_TOOL_KEY"},
 		},
+		{
+			name:    "dotted top-level key",
+			file:    `{"sync.interval": "15m"}`,
+			cfg:     &sample{},
+			class:   failure.Usage,
+			message: []string{`key sync.interval must be nested: "sync": {"interval": ...}`},
+		},
+		{
+			name:    "dotted nested key",
+			file:    `{"sync": {"a.b": 1}}`,
+			cfg:     &sample{},
+			class:   failure.Usage,
+			message: []string{`key sync.a.b must be nested: "a": {"b": ...}`},
+		},
+		{
+			name:    "file over the size cap",
+			file:    `{"name": "` + strings.Repeat("a", MaxFileSize-11) + `"}`,
+			cfg:     &sample{},
+			class:   failure.Usage,
+			message: []string{"config.json is larger than 1 MiB"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -317,6 +338,91 @@ func TestErrors(t *testing.T) {
 			for _, part := range tc.next {
 				if !strings.Contains(fe.NextStep, part) {
 					t.Errorf("next step %q lacks %q", fe.NextStep, part)
+				}
+			}
+		})
+	}
+}
+
+func TestFileAtTheSizeCapLoads(t *testing.T) {
+	setup(t, `{"name": "`+strings.Repeat("a", MaxFileSize-12)+`"}`)
+	var cfg sample
+	if err := Load(context.Background(), id, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Name) != MaxFileSize-12 {
+		t.Fatalf("name has %d bytes", len(cfg.Name))
+	}
+}
+
+type withSecretPIN struct {
+	PIN  int      `json:"pin" env:"PIN" secret:"true"`
+	Keys []string `json:"keys" env:"KEYS" secret:"true"`
+}
+
+type withSecretDefault struct {
+	PIN int `json:"pin" env:"PIN, default=$SAMPLE_TOOL_OTHER" secret:"true"`
+}
+
+func TestSecretValueIsNotInTheFailure(t *testing.T) {
+	const value = "not-a-number-s3cret"
+	cases := []struct {
+		name    string
+		file    string
+		env     map[string]string
+		cfg     any
+		class   failure.Class
+		message string
+	}{
+		{
+			name:    "from the environment",
+			env:     map[string]string{"SAMPLE_TOOL_PIN": value},
+			cfg:     &withSecretPIN{},
+			class:   failure.Usage,
+			message: "variable SAMPLE_TOOL_PIN has a bad value: it does not parse as int",
+		},
+		{
+			name:    "from the file",
+			file:    `{"pin": "` + value + `"}`,
+			cfg:     &withSecretPIN{},
+			class:   failure.Usage,
+			message: "has a bad value: it does not parse as int",
+		},
+		{
+			name:    "file list item with the delimiter",
+			file:    `{"keys": ["` + value + `,x"]}`,
+			cfg:     &withSecretPIN{},
+			class:   failure.Usage,
+			message: "key keys in ",
+		},
+		{
+			name:    "default taken from another variable",
+			env:     map[string]string{"SAMPLE_TOOL_OTHER": value},
+			cfg:     &withSecretDefault{},
+			class:   failure.Internal,
+			message: "the default of setting pin does not parse: it does not parse as int",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setup(t, tc.file)
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			err := Load(context.Background(), id, tc.cfg)
+			var fe *failure.Error
+			if !errors.As(err, &fe) || fe.Class != tc.class {
+				t.Fatalf("error %v, want %s", err, tc.class)
+			}
+			if !strings.Contains(fe.Message, tc.message) {
+				t.Errorf("message %q lacks %q", fe.Message, tc.message)
+			}
+			if _, ok := fe.Details["value"]; ok {
+				t.Error("details carry the value")
+			}
+			for e := err; e != nil; e = errors.Unwrap(e) {
+				if strings.Contains(e.Error(), value) {
+					t.Errorf("%q carries the value", e.Error())
 				}
 			}
 		})

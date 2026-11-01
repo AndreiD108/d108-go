@@ -10,8 +10,10 @@
 // Precedence per setting: the variable when it is present, else the file when it has the
 // key, else the field's value before Load when it is not zero, else `default=` from the
 // tag. An explicit zero, false or empty value in the file counts as set. A `required` setting that neither source
-// gives, a value that does not parse, a key in the file that is no setting, and a file that
-// is not a JSON object are usage failures naming the file key or the variable.
+// gives, a value that does not parse, a key in the file that is no setting, a file key with
+// a dot in it (`"sync.interval"` must be `"sync": {"interval": ...}`), a file over
+// MaxFileSize and a file that is not a JSON object are usage failures naming the file key or
+// the variable. The failure for a field tagged `secret:"true"` carries no part of the value.
 //
 // Load registers the doctor section "settings": every setting with its effective value and
 // source (`file`, `env NAME`, `default`); a field tagged `secret:"true"` shows `set` or
@@ -109,6 +111,10 @@ func Load(ctx context.Context, id identity.Identity, cfg any, opts ...Option) er
 
 // classify turns the parser's error into a usage failure that names the setting, the
 // source of its value and the value. A default that does not parse is the app's bug.
+//
+// For a secret setting the failure carries no part of the value: the parser's text quotes
+// the value or its items, so the message says the type the value must parse as instead,
+// and the parser's error is not kept as the cause.
 func classify(err error, f *field, path string) error {
 	if f == nil {
 		return failure.Wrap(err, failure.Internal, "settings cannot be parsed: "+err.Error(),
@@ -120,18 +126,29 @@ func classify(err error, f *field, path string) error {
 			"key", f.key, "variable", f.name, "file", path)
 	}
 	cause := rootCause(err).Error()
+	wrap := func(class failure.Class, message, next string, details ...any) error {
+		if f.secret {
+			return failure.New(class, message, next, details...)
+		}
+		return failure.Wrap(err, class, message, next, details...)
+	}
+	if f.secret {
+		cause = "it does not parse as " + f.typ.String()
+	}
 	switch f.source {
 	case sourceEnv:
+		if f.secret {
+			return wrap(failure.Usage, fmt.Sprintf("variable %s has a bad value: %s", f.name, cause),
+				"fix the variable "+f.name, "key", f.key, "variable", f.name)
+		}
 		value, _ := os.LookupEnv(f.name)
-		return failure.Wrap(err, failure.Usage,
-			fmt.Sprintf("variable %s has a bad value %q: %s", f.name, value, cause),
+		return wrap(failure.Usage, fmt.Sprintf("variable %s has a bad value %q: %s", f.name, value, cause),
 			"fix the variable "+f.name, "key", f.key, "variable", f.name, "value", value)
 	case sourceFile:
-		return failure.Wrap(err, failure.Usage,
-			fmt.Sprintf("key %s in %s has a bad value: %s", f.key, path, cause),
+		return wrap(failure.Usage, fmt.Sprintf("key %s in %s has a bad value: %s", f.key, path, cause),
 			"fix key "+f.key+" in "+path, "key", f.key, "variable", f.name, "file", path)
 	}
-	return failure.Wrap(err, failure.Internal,
+	return wrap(failure.Internal,
 		fmt.Sprintf("the default of setting %s does not parse: %s", f.key, cause),
 		"report this to the tool's author", "key", f.key, "variable", f.name)
 }
