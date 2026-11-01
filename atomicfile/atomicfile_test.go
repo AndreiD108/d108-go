@@ -45,7 +45,11 @@ func TestWriteLeavesTargetOnFailure(t *testing.T) {
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chmod(dir, 0o700)
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
 	if os.Getuid() == 0 {
 		t.Skip("root ignores directory modes")
 	}

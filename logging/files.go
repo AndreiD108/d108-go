@@ -26,8 +26,9 @@ type writerSink struct {
 	w interface{ Write([]byte) (int, error) }
 }
 
+// A failed write has nowhere to go: the writer is the logger's own output.
 func (s writerSink) write(b []byte, _ meta) {
-	s.w.Write(b)
+	_, _ = s.w.Write(b)
 }
 
 // eventFormatter makes the line for an event the sink writes about itself.
@@ -83,7 +84,8 @@ func (s *fileSink) rotate(t time.Time) error {
 		return err
 	}
 	if s.f != nil {
-		s.f.Close()
+		// The old day's file is done with; a close error changes nothing for the new one.
+		_ = s.f.Close()
 	}
 	s.f, s.date, s.capped = f, date, false
 	return nil
@@ -148,7 +150,7 @@ func (s *fileSink) raw(b []byte) bool {
 		return true
 	}
 	if n > 0 && n < len(b) {
-		s.f.Write([]byte{'\n'})
+		_, _ = s.f.Write([]byte{'\n'})
 	}
 	s.dropped++
 	return false
@@ -172,6 +174,7 @@ func (s *fileSink) sweep(t time.Time) {
 		if m == nil || m[1] != s.name || m[2] >= cutoff {
 			continue
 		}
-		os.Remove(filepath.Join(s.dir, e.Name()))
+		// A file that stays is retried on the next sweep; the sink has no line for it.
+		_ = os.Remove(filepath.Join(s.dir, e.Name()))
 	}
 }

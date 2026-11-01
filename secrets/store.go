@@ -91,7 +91,9 @@ func (s *Store) createKey() ([]byte, error) {
 	if err != nil {
 		return nil, fsFailure(err, s.key)
 	}
-	defer os.Remove(tmp.Name())
+	// After the link the temp name is a second name for the key file, or a leftover when the
+	// link failed; neither needs the removal to succeed.
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	if err := writeAll(tmp, keyFile); err != nil {
 		return nil, fsFailure(err, s.key)
 	}

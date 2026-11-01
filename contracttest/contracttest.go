@@ -38,7 +38,7 @@ func Check(t testing.TB, lines [][]byte) {
 	if err := os.WriteFile(path, bytes.Join(lines, nil), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command(bin, path).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(t.Context(), bin, path).CombinedOutput(); err != nil {
 		t.Errorf("logcheck over %d lines: %v\n%s", len(lines), err, out)
 	}
 }

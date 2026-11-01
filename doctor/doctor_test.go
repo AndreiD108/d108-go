@@ -114,12 +114,13 @@ func TestProbe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
 	if err := probe(t.Context(), l.Addr().String()); err != nil {
 		t.Errorf("listener not reachable: %v", err)
 	}
 	addr := l.Addr().String()
-	l.Close()
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if err := probe(t.Context(), addr); err == nil {
 		t.Error("closed port reachable")
 	}

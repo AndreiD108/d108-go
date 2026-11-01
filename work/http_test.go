@@ -3,6 +3,7 @@ package work
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -54,8 +55,7 @@ func TestHTTPRequestHandledOK(t *testing.T) {
 func TestHTTPPanicIs500AndError(t *testing.T) {
 	log, buf := newLog(t)
 	h := HTTP(log)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		var m map[string]int
-		m["x"] = 1
+		panic("boom")
 	}))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/do", nil))
@@ -70,7 +70,7 @@ func TestHTTPPanicIs500AndError(t *testing.T) {
 	want(t, run, "error.type", "internal")
 	want(t, run, "exception.type", "work.PanicError")
 	absent(t, run, "http.route")
-	if msg, _ := run["exception.message"].(string); !strings.HasPrefix(msg, "panic: assignment to entry in nil map") {
+	if msg, _ := run["exception.message"].(string); !strings.HasPrefix(msg, "panic: boom") {
 		t.Errorf("exception.message = %q", msg)
 	}
 	if st, _ := run["exception.stacktrace"].(string); !strings.Contains(st, "http_test.go") {
@@ -82,7 +82,7 @@ func TestHTTPPanicIs500AndError(t *testing.T) {
 func expectAbort(t *testing.T, h http.Handler, rec *httptest.ResponseRecorder, req *http.Request) {
 	t.Helper()
 	defer func() {
-		if v := recover(); v != http.ErrAbortHandler {
+		if v, _ := recover().(error); !errors.Is(v, http.ErrAbortHandler) {
 			t.Errorf("recovered %v, want http.ErrAbortHandler", v)
 		}
 	}()
@@ -250,7 +250,7 @@ func TestHTTPSpanNameAndAttributes(t *testing.T) {
 	}
 	attrs := map[string]string{}
 	for _, kv := range sp.Attributes {
-		attrs[string(kv.Key)] = kv.Value.Emit()
+		attrs[string(kv.Key)] = kv.Value.String()
 	}
 	for k, v := range map[string]string{"http.request.method": "POST", "http.route": "/items/{id}", "http.response.status_code": "201", "outcome": "ok", "caller.id": "c1"} {
 		if attrs[k] != v {
@@ -266,7 +266,9 @@ func TestResponseWriterKeepsFlusher(t *testing.T) {
 		if _, ok := w.(http.Flusher); !ok {
 			t.Error("not a Flusher")
 		}
-		http.NewResponseController(w).Flush()
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Error(err)
+		}
 		flushed = true
 	}))
 	rec := httptest.NewRecorder()

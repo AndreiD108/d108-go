@@ -140,7 +140,7 @@ func TestRequestBadTraceparentIsRoot(t *testing.T) {
 		}
 		attrs := map[string]string{}
 		for _, kv := range sp.Attributes {
-			attrs[string(kv.Key)] = kv.Value.Emit()
+			attrs[string(kv.Key)] = kv.Value.String()
 		}
 		if attrs["rpc.method"] != "get-plot" || attrs["caller.id"] != "c" || attrs["k"] != "1" || attrs["outcome"] != "error" || attrs["error.type"] != "timeout" || attrs["duration_ms"] == "" {
 			t.Errorf("span attrs %v", attrs)

@@ -247,7 +247,7 @@ func TestCommandSpanCarriesLineAttributes(t *testing.T) {
 	}
 	attrs := map[string]string{}
 	for _, kv := range sp.Attributes {
-		attrs[string(kv.Key)] = kv.Value.Emit()
+		attrs[string(kv.Key)] = kv.Value.String()
 	}
 	for _, key := range []string{"inherited", "command", "args.flags", "index.size", "took", "ids", "cfg.Mode", "db.name", "inline", "dry", "duration_ms", "exit_code", "outcome", "error.type"} {
 		lineVal, ok := run[key]
@@ -282,7 +282,7 @@ func TestCommandSpanCarriesLineAttributes(t *testing.T) {
 func TestSpanAttrsKeepLargeUnsigned(t *testing.T) {
 	got := map[string]string{}
 	for _, kv := range spanAttrs([]slog.Attr{slog.Uint64("big", math.MaxUint64), slog.Uint64("small", 7), slog.Uint64("edge", math.MaxInt64)}) {
-		got[string(kv.Key)] = kv.Value.Emit()
+		got[string(kv.Key)] = kv.Value.String()
 	}
 	if got["big"] != "18446744073709551615" || got["small"] != "7" || got["edge"] != "9223372036854775807" {
 		t.Errorf("span values %v", got)

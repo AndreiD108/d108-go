@@ -139,7 +139,9 @@ func TestDroppedCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.f.Close()
+	if err := s.f.Close(); err != nil {
+		t.Fatal(err)
+	}
 	s.write([]byte("lost 1\n"), meta{})
 	s.write([]byte("lost 2\n"), meta{})
 	if s.dropped != 2 {
@@ -301,9 +303,8 @@ func TestPartialWriteGetsNewlineAndCount(t *testing.T) {
 	path := filepath.Join(dir, "golden.2026-10-27.jsonl")
 	s.raw([]byte(`{"body":"first"}` + "\n"))
 	// Simulate the short write: write a cut line directly, then account for it as raw does.
-	n, _ := s.f.Write([]byte(`{"body":"cu`))
-	if n > 0 {
-		s.f.Write([]byte{'\n'})
+	if _, err := s.f.Write([]byte(`{"body":"cu` + "\n")); err != nil {
+		t.Fatal(err)
 	}
 	s.dropped++
 	s.write([]byte(`{"body":"third"}`+"\n"), meta{})

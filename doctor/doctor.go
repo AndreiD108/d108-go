@@ -104,10 +104,14 @@ func versionSource(v string) string {
 func loggingSection(id identity.Identity, s logging.Settings) Section {
 	prefix := id.EnvPrefix()
 	items := []Item{
-		{Key: "output", Value: s.Output, Source: s.OutputSource,
-			Note: "set " + prefix + "LOG_OUTPUT or LOG_OUTPUT to stdout, file or stderr"},
-		{Key: "level", Value: strings.ToLower(s.Level.String()), Source: s.LevelSource,
-			Note: "set " + prefix + "LOG_LEVEL or LOG_LEVEL to debug, info, warn or error"},
+		{
+			Key: "output", Value: s.Output, Source: s.OutputSource,
+			Note: "set " + prefix + "LOG_OUTPUT or LOG_OUTPUT to stdout, file or stderr",
+		},
+		{
+			Key: "level", Value: strings.ToLower(s.Level.String()), Source: s.LevelSource,
+			Note: "set " + prefix + "LOG_LEVEL or LOG_LEVEL to debug, info, warn or error",
+		},
 	}
 	if s.Output == logging.OutputFile {
 		file := filepath.Join(s.Dir, id.Name+"."+time.Now().UTC().Format("2006-01-02")+".jsonl")
@@ -125,8 +129,10 @@ func telemetry(ctx context.Context) Section {
 		agent.Value = "not reachable"
 		agent.Note = "no collector on " + AgentAddr + ": log files stay on this machine, traces and metrics are dropped; install the agent (d108/agent/README.md). " + err.Error()
 	}
-	tracing := Item{Key: "tracing", Value: "off", Source: otelres.EndpointVar + " unset",
-		Note: "set " + otelres.EndpointVar + "=http://" + AgentAddr + " to send spans and metrics to the agent"}
+	tracing := Item{
+		Key: "tracing", Value: "off", Source: otelres.EndpointVar + " unset",
+		Note: "set " + otelres.EndpointVar + "=http://" + AgentAddr + " to send spans and metrics to the agent",
+	}
 	if endpoint := os.Getenv(otelres.EndpointVar); endpoint != "" {
 		tracing = Item{Key: "tracing", Value: "on", Source: otelres.EndpointVar + "=" + endpoint}
 	}

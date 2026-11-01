@@ -242,7 +242,11 @@ func TestFailedFirstSavePublishesNoKey(t *testing.T) {
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
 	err := Open(id).Save("k", "v")
 	if failure.ClassOf(err) != failure.Permission {
 		t.Errorf("Save: %v", err)

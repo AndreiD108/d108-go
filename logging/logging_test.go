@@ -158,10 +158,10 @@ func TestContextAttrsPrecedence(t *testing.T) {
 }
 
 func TestLevelFromEnvironment(t *testing.T) {
-	log, buf := capture(t)
+	_, buf := capture(t)
 	t.Setenv("LOG_LEVEL", "warn")
 	t.Setenv("GOLDEN_LOG_LEVEL", "debug")
-	log = New(testID, Writer(buf), Now(clock(fixedNow)))
+	log := New(testID, Writer(buf), Now(clock(fixedNow)))
 	log.Debug("d")
 	if len(lines(t, buf)) != 1 {
 		t.Errorf("GOLDEN_LOG_LEVEL=debug must win over LOG_LEVEL=warn: %s", buf.String())
@@ -272,12 +272,16 @@ func captureStderr(t *testing.T, fn func()) string {
 	done := make(chan string)
 	go func() {
 		var b bytes.Buffer
-		b.ReadFrom(r)
+		if _, err := b.ReadFrom(r); err != nil {
+			t.Error(err)
+		}
 		done <- b.String()
 	}()
 	fn()
 	os.Stderr = old
-	w.Close()
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
 	return <-done
 }
 

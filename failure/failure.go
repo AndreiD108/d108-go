@@ -91,17 +91,21 @@ type Error struct {
 // New makes a classed error. details are key, value pairs for the envelope. It panics on an
 // empty nextStep: every failure tells the caller what to do next.
 func New(class Class, message, nextStep string, details ...any) error {
-	if nextStep == "" {
-		panic(fmt.Sprintf("failure.New(%q, %q): empty nextStep", class, message))
-	}
-	return &Error{Class: class, Message: message, NextStep: nextStep, Details: detailMap(details)}
+	return newError(class, message, nextStep, details)
 }
 
 // Wrap is New with a cause kept for errors.Is and errors.As.
 func Wrap(cause error, class Class, message, nextStep string, details ...any) error {
-	e := New(class, message, nextStep, details...).(*Error)
+	e := newError(class, message, nextStep, details)
 	e.cause = cause
 	return e
+}
+
+func newError(class Class, message, nextStep string, details []any) *Error {
+	if nextStep == "" {
+		panic(fmt.Sprintf("failure.New(%q, %q): empty nextStep", class, message))
+	}
+	return &Error{Class: class, Message: message, NextStep: nextStep, Details: detailMap(details)}
 }
 
 func detailMap(details []any) map[string]any {

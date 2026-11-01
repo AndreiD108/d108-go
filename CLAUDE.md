@@ -18,7 +18,8 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 
 <!-- BEGIN FILE TREE -->
 ```
-Makefile                 `test`; `sync-contract` copies cases.json, the schema and secrets.json from ../d108
+Makefile                 `test`, `lint`; `sync-contract` copies cases.json, the schema and secrets.json from ../d108
+.golangci.yaml           The house lint config: linter set, gofumpt and goimports
 LICENSE                  MIT
 README.md                What the module is (public), release tags, installing logcheck from the private repo
 identity/                service.name, service.version, service.instance.id (ULID), pid, env prefix
@@ -160,6 +161,13 @@ internal/
   written as `attr.event_name` like any other fixed key.
 - An attribute whose value is an `error` becomes `exception.type` and `exception.message`
   (plus `exception.stacktrace` when the error has `StackTrace() string`); its key is dropped.
+
+## Go rules
+
+- `make lint` before a commit: it writes the format fixes, then runs golangci-lint with
+  `.golangci.yaml`, the house config from the house-standard skill. Keep it clean.
+- An errcheck finding is handled or written `_ =` with the reason in a comment, never
+  excluded in the config.
 
 ## Writing style
 

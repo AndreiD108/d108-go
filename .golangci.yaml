@@ -1,0 +1,33 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - errorlint
+    - bodyclose
+    - noctx
+    - testifylint
+    - revive
+  settings:
+    errcheck:
+      exclude-functions:
+        - (io.Closer).Close
+    revive:
+      rules:
+        - name: exported
+  exclusions:
+    rules:
+      # Test files use net.Listen / net.Dial without contexts.
+      - linters:
+          - noctx
+        path: _test\.go$
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports

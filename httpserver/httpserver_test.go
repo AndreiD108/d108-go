@@ -236,8 +236,8 @@ func TestListenAndServeWaitsForRunningRequests(t *testing.T) {
 
 	cancel()
 	select {
-	case <-done:
-		t.Fatal("ListenAndServe returned while a request was running")
+	case err := <-done:
+		t.Fatalf("ListenAndServe returned %v while a request was running", err)
 	case <-time.After(200 * time.Millisecond):
 	}
 	close(release)

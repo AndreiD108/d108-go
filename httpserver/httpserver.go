@@ -33,7 +33,7 @@ const ShutdownGrace = 10 * time.Second
 type Option func(*Server)
 
 // Addr sets the listen address (default "127.0.0.1:8080").
-func Addr(addr string) Option { return func(s *Server) { s.Server.Addr = addr } }
+func Addr(addr string) Option { return func(s *Server) { s.Addr = addr } }
 
 // CORS allows browsers at origins to call the API: Access-Control-Allow-Origin for a matching
 // Origin header, and a 204 answer to preflight requests. "*" allows every origin.
@@ -78,7 +78,7 @@ func New(log *slog.Logger, handler http.Handler, opts ...Option) *Server {
 	logged := work.HTTP(log)(app)
 	// Dispatch by hand, not through a mux, so r.Pattern stays empty for a plain handler
 	// and the app's own mux sets the one http.route reports.
-	s.Server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/healthz" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -99,7 +99,7 @@ func New(log *slog.Logger, handler http.Handler, opts ...Option) *Server {
 // and their connections are closed.
 func (s *Server) ListenAndServe(ctx context.Context) error {
 	base := context.WithoutCancel(ctx)
-	s.Server.BaseContext = func(net.Listener) context.Context { return base }
+	s.BaseContext = func(net.Listener) context.Context { return base }
 	stopped := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
 		defer close(stopped)
@@ -123,7 +123,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 func (s *Server) Shutdown(ctx context.Context) error {
 	err := s.Server.Shutdown(ctx)
 	if err != nil && ctx.Err() != nil {
-		_ = s.Server.Close()
+		_ = s.Close()
 	}
 	return err
 }

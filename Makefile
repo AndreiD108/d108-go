@@ -1,9 +1,13 @@
 CONTRACT ?= ../d108
 
-.PHONY: test sync-contract
+.PHONY: test lint sync-contract
 
 test:
 	go test ./...
+
+# Writes the format fixes, then lints.
+lint:
+	golangci-lint fmt --diff ./... ; golangci-lint fmt ./... && golangci-lint run ./...
 
 # Copy the corpus and the schema from the contract repo.
 sync-contract:

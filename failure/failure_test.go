@@ -71,7 +71,7 @@ func TestNewPanicsOnEmptyNextStep(t *testing.T) {
 			t.Error("New with an empty nextStep did not panic")
 		}
 	}()
-	New(Usage, "bad flag", "")
+	_ = New(Usage, "bad flag", "")
 }
 
 func TestRegister(t *testing.T) {

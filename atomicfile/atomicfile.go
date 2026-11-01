@@ -20,9 +20,11 @@ func Write(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	name := tmp.Name()
+	// fail reports the first error; the temp file is a leftover at worst, so its cleanup
+	// errors are not reported.
 	fail := func(err error) error {
-		tmp.Close()
-		os.Remove(name)
+		_ = tmp.Close()
+		_ = os.Remove(name)
 		return err
 	}
 	if err := tmp.Chmod(mode); err != nil {
@@ -35,11 +37,11 @@ func Write(path string, data []byte, mode os.FileMode) error {
 		return fail(err)
 	}
 	if err := tmp.Close(); err != nil {
-		os.Remove(name)
+		_ = os.Remove(name)
 		return err
 	}
 	if err := os.Rename(name, path); err != nil {
-		os.Remove(name)
+		_ = os.Remove(name)
 		return err
 	}
 	return nil

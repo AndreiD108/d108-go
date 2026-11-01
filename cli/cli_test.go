@@ -250,8 +250,10 @@ func TestJSONTwiceIsInternal(t *testing.T) {
 }
 
 func TestEnvelopePerClass(t *testing.T) {
-	for _, class := range []failure.Class{failure.Internal, failure.Usage, failure.Auth, failure.Permission,
-		failure.NotFound, failure.Conflict, failure.Remote, failure.Timeout, failure.Cancelled, failure.Terminated} {
+	for _, class := range []failure.Class{
+		failure.Internal, failure.Usage, failure.Auth, failure.Permission,
+		failure.NotFound, failure.Conflict, failure.Remote, failure.Timeout, failure.Cancelled, failure.Terminated,
+	} {
 		t.Run(string(class), func(t *testing.T) {
 			exit, stdout, stderr := clitest.Run(t, tree(t), "", "fail", string(class))
 			if exit != failure.Code(class) || stdout != "" {
