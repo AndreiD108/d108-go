@@ -6,8 +6,8 @@
 // so lifecycle.Run exits with its code.
 //
 //	func main() {
-//		id := identity.New("slack-cli")
-//		root := cli.Root(id, cli.Short("Slack from the terminal"))
+//		id := identity.New("myapp")
+//		root := cli.Root(id, cli.Short("Messages from the terminal"))
 //		msg := cli.Group(root, "messages", "Read and search messages")
 //		cli.Command(msg, "search [query]", "Search messages", search, cli.Formats(cli.JSON, cli.JSONL, cli.Text))
 //		lifecycle.Run(id, func(ctx context.Context, _ *slog.Logger) error {

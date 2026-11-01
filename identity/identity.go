@@ -32,7 +32,7 @@ type Identity struct {
 	InstanceID string
 	// PID is process.pid.
 	PID int
-	// Prefix is the environment prefix without the trailing underscore ("SLACK_CLI"). Empty
+	// Prefix is the environment prefix without the trailing underscore ("MYAPP"). Empty
 	// means derived from Name. Read it through EnvPrefix.
 	Prefix string
 }
@@ -65,7 +65,7 @@ func New(name string, opts ...Option) Identity {
 }
 
 // EnvPrefix returns the prefix of the program's environment variables with its trailing
-// underscore: "SLACK_CLI_" for the name "slack-cli", or Prefix plus "_" when Prefix is set.
+// underscore: "MYAPP_" for the name "myapp", or Prefix plus "_" when Prefix is set.
 func (id Identity) EnvPrefix() string {
 	if id.Prefix != "" {
 		return id.Prefix + "_"

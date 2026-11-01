@@ -33,11 +33,11 @@ type Paths struct {
 // Option changes how For resolves.
 type Option func(*resolver)
 
-// Prefix sets the environment prefix without its trailing underscore ("SLACK_CLI"), the form
+// Prefix sets the environment prefix without its trailing underscore ("MYAPP"), the form
 // identity.Prefix takes, when it differs from the one derived from the app name:
 // paths.For(id.Name, paths.Prefix(id.Prefix)). Empty keeps the derived prefix. A prefix with
-// a trailing underscore is a programming error and panics, so "SLACK_CLI_" cannot read
-// SLACK_CLI__CONFIG_DIR silently.
+// a trailing underscore is a programming error and panics, so "MYAPP_" cannot read
+// MYAPP__CONFIG_DIR silently.
 func Prefix(prefix string) Option {
 	if strings.HasSuffix(prefix, "_") {
 		panic(fmt.Sprintf("paths.Prefix(%q): give the prefix without the trailing underscore", prefix))
@@ -120,7 +120,7 @@ func (r resolver) tmpRuntime() string {
 // strings for exec.Cmd.Env or t.Setenv: <PREFIX>_CONFIG_DIR=<dir>/config, _DATA_DIR=<dir>/data,
 // _STATE_DIR=<dir>/state, _LOGS_DIR=<dir>/logs, _CACHE_DIR=<dir>/cache, _RUNTIME_DIR=<dir>/run,
 // plus LOG_OUTPUT=stderr so the run writes no log file. prefix is without the trailing
-// underscore ("SLACK_CLI"). It does not clear what the parent environment carries: an
+// underscore ("MYAPP"). It does not clear what the parent environment carries: an
 // inherited <PREFIX>_LOG_OUTPUT wins over LOG_OUTPUT, and OTEL_* and TRACEPARENT would send
 // the run's spans and trace to the real agent; a harness that builds a child environment
 // strips those first.

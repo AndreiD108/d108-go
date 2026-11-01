@@ -68,7 +68,7 @@ func Flags(ctx context.Context) *pflag.FlagSet {
 }
 
 // CommandPath returns the full path of the leaf whose runner holds ctx, with the tool's name
-// ("sift auth set-key"), for a next step that names the command to run. Outside a runner it
+// ("myapp auth set-key"), for a next step that names the command to run. Outside a runner it
 // is "".
 func CommandPath(ctx context.Context) string {
 	if cmd := leafOf(ctx); cmd != nil {

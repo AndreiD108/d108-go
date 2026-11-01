@@ -8,8 +8,8 @@ import (
 )
 
 func TestNewFillsEveryField(t *testing.T) {
-	id := New("slack-cli")
-	if id.Name != "slack-cli" {
+	id := New("myapp")
+	if id.Name != "myapp" {
 		t.Errorf("Name = %q", id.Name)
 	}
 	if !regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`).MatchString(id.InstanceID) {
@@ -21,22 +21,22 @@ func TestNewFillsEveryField(t *testing.T) {
 	if id.Version == "" {
 		t.Error("Version is empty")
 	}
-	if New("slack-cli").InstanceID == id.InstanceID {
+	if New("myapp").InstanceID == id.InstanceID {
 		t.Error("two identities share an instance id")
 	}
 }
 
 func TestEnvPrefix(t *testing.T) {
-	if got := New("slack-cli").EnvPrefix(); got != "SLACK_CLI_" {
+	if got := New("myapp").EnvPrefix(); got != "MYAPP_" {
 		t.Errorf("derived prefix = %q", got)
 	}
-	if got := New("slack-cli", Prefix("SLACK")).EnvPrefix(); got != "SLACK_" {
+	if got := New("myapp", Prefix("MY")).EnvPrefix(); got != "MY_" {
 		t.Errorf("set prefix = %q", got)
 	}
 }
 
 func TestNewRejectsBadNames(t *testing.T) {
-	for _, name := range []string{"", "Slack", "slack_cli", "-x", "a.b", string(make([]byte, 64))} {
+	for _, name := range []string{"", "MyApp", "my_app", "-x", "a.b", string(make([]byte, 64))} {
 		func() {
 			defer func() {
 				if recover() == nil {

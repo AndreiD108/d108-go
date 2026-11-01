@@ -134,7 +134,7 @@ func TestCommandRunOK(t *testing.T) {
 func TestCommandRunError(t *testing.T) {
 	log, buf := newLog(t)
 	_, end := Command(context.Background(), log, "sync", nil)
-	end(failure.New(failure.Remote, "slack said no", "retry"))
+	end(failure.New(failure.Remote, "the server said no", "retry"))
 	run := lastLine(t, buf)
 	want(t, run, "severity_text", "ERROR")
 	want(t, run, "args.flags", "")
@@ -142,7 +142,7 @@ func TestCommandRunError(t *testing.T) {
 	want(t, run, "outcome", "error")
 	want(t, run, "error.type", "remote")
 	want(t, run, "exception.type", "failure.Error")
-	want(t, run, "exception.message", "remote: slack said no")
+	want(t, run, "exception.message", "remote: the server said no")
 }
 
 func TestCommandRunUnclassifiedError(t *testing.T) {

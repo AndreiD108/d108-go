@@ -53,11 +53,11 @@ func TestClassOf(t *testing.T) {
 
 func TestWrapKeepsCause(t *testing.T) {
 	cause := errors.New("dial tcp: i/o timeout")
-	err := Wrap(cause, Remote, "slack did not answer", "retry in a minute", "attempt", 3)
+	err := Wrap(cause, Remote, "the server did not answer", "retry in a minute", "attempt", 3)
 	if !errors.Is(err, cause) {
 		t.Error("errors.Is(err, cause) is false")
 	}
-	if err.Error() != "remote: slack did not answer" {
+	if err.Error() != "remote: the server did not answer" {
 		t.Errorf("Error() = %q", err.Error())
 	}
 	if From(err).Details["attempt"] != 3 {

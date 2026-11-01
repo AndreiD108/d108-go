@@ -2,7 +2,7 @@
 // selection by environment, level, dated files with retention and a size cap, the 64 KiB
 // line limit, text rendering on stderr, and per-work attributes read from the context.
 //
-//	id := identity.New("slack-sync")
+//	id := identity.New("myapp")
 //	log := logging.New(id, logging.KeepDays(14), logging.MaxFileBytes(100<<20))
 //	log.InfoContext(ctx, "listening", "addr", ":8080")
 //	log.LogAttrs(ctx, slog.LevelInfo, "", logging.Event("job.progress"), slog.String("job.name", "reindex"))

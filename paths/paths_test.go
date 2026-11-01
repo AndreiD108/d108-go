@@ -6,8 +6,8 @@ import (
 
 func fake(goos string, env map[string]string) resolver {
 	return resolver{
-		app:    "slack-cli",
-		prefix: "SLACK_CLI_",
+		app:    "myapp",
+		prefix: "MYAPP_",
 		goos:   goos,
 		home:   "/home/u",
 		getenv: func(k string) string { return env[k] },
@@ -18,12 +18,12 @@ func fake(goos string, env map[string]string) resolver {
 func TestLinuxDefaults(t *testing.T) {
 	got := fake("linux", nil).resolve()
 	want := Paths{
-		Config:  "/home/u/.config/slack-cli",
-		Data:    "/home/u/.local/share/slack-cli",
-		State:   "/home/u/.local/state/slack-cli",
-		Logs:    "/home/u/.local/state/slack-cli/logs",
-		Cache:   "/home/u/.cache/slack-cli",
-		Runtime: "/tmp/slack-cli-1000",
+		Config:  "/home/u/.config/myapp",
+		Data:    "/home/u/.local/share/myapp",
+		State:   "/home/u/.local/state/myapp",
+		Logs:    "/home/u/.local/state/myapp/logs",
+		Cache:   "/home/u/.cache/myapp",
+		Runtime: "/tmp/myapp-1000",
 	}
 	if got != want {
 		t.Errorf("got %+v\nwant %+v", got, want)
@@ -33,12 +33,12 @@ func TestLinuxDefaults(t *testing.T) {
 func TestDarwinDefaults(t *testing.T) {
 	got := fake("darwin", nil).resolve()
 	want := Paths{
-		Config:  "/home/u/Library/Application Support/slack-cli/config",
-		Data:    "/home/u/Library/Application Support/slack-cli/data",
-		State:   "/home/u/Library/Application Support/slack-cli/state",
-		Logs:    "/home/u/Library/Logs/slack-cli",
-		Cache:   "/home/u/Library/Caches/slack-cli",
-		Runtime: "/tmp/slack-cli-1000",
+		Config:  "/home/u/Library/Application Support/myapp/config",
+		Data:    "/home/u/Library/Application Support/myapp/data",
+		State:   "/home/u/Library/Application Support/myapp/state",
+		Logs:    "/home/u/Library/Logs/myapp",
+		Cache:   "/home/u/Library/Caches/myapp",
+		Runtime: "/tmp/myapp-1000",
 	}
 	if got != want {
 		t.Errorf("got %+v\nwant %+v", got, want)
@@ -47,35 +47,35 @@ func TestDarwinDefaults(t *testing.T) {
 
 func TestResolutionOrder(t *testing.T) {
 	env := map[string]string{
-		"SLACK_CLI_CONFIG_DIR": "/cfg",
-		"XDG_CONFIG_HOME":      "/xdg/config",
-		"XDG_STATE_HOME":       "/xdg/state",
-		"XDG_RUNTIME_DIR":      "/run/user/1000",
-		"TMPDIR":               "/var/tmp",
+		"MYAPP_CONFIG_DIR": "/cfg",
+		"XDG_CONFIG_HOME":  "/xdg/config",
+		"XDG_STATE_HOME":   "/xdg/state",
+		"XDG_RUNTIME_DIR":  "/run/user/1000",
+		"TMPDIR":           "/var/tmp",
 	}
 	got := fake("linux", env).resolve()
 	if got.Config != "/cfg" {
 		t.Errorf("app variable must win: %q", got.Config)
 	}
-	if got.State != "/xdg/state/slack-cli" {
+	if got.State != "/xdg/state/myapp" {
 		t.Errorf("XDG_STATE_HOME: %q", got.State)
 	}
-	if got.Logs != "/xdg/state/slack-cli/logs" {
+	if got.Logs != "/xdg/state/myapp/logs" {
 		t.Errorf("Logs must follow State on Linux: %q", got.Logs)
 	}
-	if got.Runtime != "/run/user/1000/slack-cli" {
+	if got.Runtime != "/run/user/1000/myapp" {
 		t.Errorf("XDG_RUNTIME_DIR: %q", got.Runtime)
 	}
 
-	env["SLACK_CLI_LOGS_DIR"] = "/var/log/slack"
+	env["MYAPP_LOGS_DIR"] = "/var/log/myapp"
 	got = fake("darwin", env).resolve()
-	if got.Logs != "/var/log/slack" {
+	if got.Logs != "/var/log/myapp" {
 		t.Errorf("LOGS_DIR override on macOS: %q", got.Logs)
 	}
-	if got.Runtime != "/var/tmp/slack-cli" {
+	if got.Runtime != "/var/tmp/myapp" {
 		t.Errorf("TMPDIR on macOS: %q", got.Runtime)
 	}
-	if got.State != "/xdg/state/slack-cli" {
+	if got.State != "/xdg/state/myapp" {
 		t.Errorf("XDG applies on macOS too: %q", got.State)
 	}
 }

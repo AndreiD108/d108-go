@@ -41,7 +41,7 @@ const FileName = "config.json"
 // Option changes how Load reads.
 type Option func(*loader)
 
-// Prefix sets the variable prefix without its trailing underscore ("SLACK_CLI"), the form
+// Prefix sets the variable prefix without its trailing underscore ("MYAPP"), the form
 // identity.Prefix takes. Load uses the identity's prefix when the option is absent.
 // Prefix("") turns the prefix off, for a struct of foreign names loaded on its own. A prefix
 // with a trailing underscore is a programming error and panics.

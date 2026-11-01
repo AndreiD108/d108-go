@@ -16,7 +16,7 @@ import (
 func TestRequestHandledOK(t *testing.T) {
 	log, buf := newLog(t)
 	ctx, end := Request(context.Background(), log, "get-plot", Caller("sess-1"))
-	Add(ctx, "plottingroom.code", "not_found")
+	Add(ctx, "myapp.code", "not_found")
 	log.InfoContext(ctx, "looking")
 	end(nil)
 
@@ -35,7 +35,7 @@ func TestRequestHandledOK(t *testing.T) {
 	want(t, run, "rpc.method", "get-plot")
 	want(t, run, "caller.id", "sess-1")
 	want(t, run, "outcome", "ok")
-	want(t, run, "plottingroom.code", "not_found")
+	want(t, run, "myapp.code", "not_found")
 	if _, ok := run["duration_ms"].(json.Number); !ok {
 		t.Errorf("duration_ms = %v", run["duration_ms"])
 	}

@@ -27,7 +27,7 @@ type field struct {
 	key string
 	// path is key split: the JSON object path in the file.
 	path []string
-	// name is the full variable name with every prefix: "SLACK_CLI_SYNC_INTERVAL".
+	// name is the full variable name with every prefix: "MYAPP_SYNC_INTERVAL".
 	name string
 	// index is the struct field index path for reflect.Value.FieldByIndex.
 	index []int
