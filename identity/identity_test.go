@@ -27,7 +27,7 @@ func TestNewFillsEveryField(t *testing.T) {
 }
 
 func TestEnvPrefix(t *testing.T) {
-	if got := New("myapp").EnvPrefix(); got != "MYAPP_" {
+	if got := New("my-app").EnvPrefix(); got != "MY_APP_" {
 		t.Errorf("derived prefix = %q", got)
 	}
 	if got := New("myapp", Prefix("MY")).EnvPrefix(); got != "MY_" {
