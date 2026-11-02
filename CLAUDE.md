@@ -161,7 +161,7 @@ internal/
 - Put `contracttest.Check` in its own `t.Run("contract", ...)` when assertions follow it, so
   its skip does not skip them. One call per batch of lines, not per line.
 - Releases are tags `vX.Y.Z` on `main`; `v0.1.0` is the first (2026-10-29), `v0.1.1` the first
-  without the private dependency. Consumers require the tag, no
+  without the private dependency, `v0.2.0` the one where `secrets.Open` takes the pepper. Consumers require the tag, no
   `replace`.
 - `logging.Event(name)` is the one way to set `event_name`; a plain `event_name` attribute is
   written as `attr.event_name` like any other fixed key.

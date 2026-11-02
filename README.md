@@ -8,11 +8,12 @@ private repo `github.com/AndreiD108/d108`; `CLAUDE.md` maps this module. MIT lic
 ## Use it
 
 ```sh
-go get github.com/AndreiD108/d108-go@v0.1.1
+go get github.com/AndreiD108/d108-go@v0.2.0
 ```
 
 The module is public. `v0.1.1` is the first version that builds without credentials;
-`v0.1.0` still requires the private `logcheck` module.
+`v0.1.0` still requires the private `logcheck` module. `v0.2.0` changes `secrets.Open`: it takes
+the app's pepper or label as a second argument.
 
 ## Releases
 
