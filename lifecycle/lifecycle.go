@@ -72,6 +72,13 @@ func Logging(opts ...logging.Option) Option {
 	return func(o *run.Options) { o.Logging = append(o.Logging, opts...) }
 }
 
+// RedactFlags names value-taking long flags, without the dashes, whose values process.start
+// logs as "redacted": a flag that carries a pepper or a similar value. The app still reads
+// the real value; such a flag has no short form.
+func RedactFlags(names ...string) Option {
+	return func(o *run.Options) { o.Redact = append(o.Redact, names...) }
+}
+
 var started atomic.Bool
 
 // Run owns main. It builds the logger, refuses to start on a bad LOG_LEVEL or LOG_OUTPUT (the
@@ -109,7 +116,7 @@ func start(id identity.Identity, fn Func, opts ...Option) int {
 	exe, _ := os.Executable()
 	log.LogAttrs(ctx, slog.LevelInfo, "", logging.Event("process.start"),
 		slog.String("process.executable.path", exe),
-		slog.Any("process.command_args", os.Args),
+		slog.Any("process.command_args", run.CommandArgs(os.Args, o.Redact)),
 		slog.String("process.runtime.name", "go"),
 		slog.String("process.runtime.version", strings.TrimPrefix(runtime.Version(), "go")))
 

@@ -34,6 +34,7 @@ type Options struct {
 	Grace     time.Duration
 	Heartbeat bool
 	Logging   []logging.Option
+	Redact    []string
 }
 
 // Cause is what started the stop sequence.

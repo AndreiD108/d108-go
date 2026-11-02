@@ -41,8 +41,8 @@ type Result struct {
 // Run runs fn with the run state and the stop sequence of lifecycle.Run and returns when
 // the sequence ended: when fn returned, when Stop was called, or when a Go goroutine errored
 // or panicked. A panic in fn ends as process.crash with exit code 1. Grace applies, so a
-// hanging step ends with reason forced; the test's own timeout is the backstop. Heartbeat
-// and Logging options are ignored: the lines go to a buffer at DEBUG level through a logger
+// hanging step ends with reason forced; the test's own timeout is the backstop. RedactFlags
+// applies; Heartbeat and Logging options are ignored: the lines go to a buffer at DEBUG level through a logger
 // with the identity "lifecycletest", which is also slog.Default while fn runs. Two harness
 // runs must not overlap (no t.Parallel across them): slog.Default is one per process.
 func Run(t testing.TB, fn lifecycle.Func, opts ...lifecycle.Option) Result {
@@ -61,7 +61,7 @@ func Run(t testing.TB, fn lifecycle.Func, opts ...lifecycle.Option) Result {
 	ctx := r.Context()
 	log.LogAttrs(ctx, slog.LevelInfo, "", logging.Event("process.start"),
 		slog.String("process.executable.path", os.Args[0]),
-		slog.Any("process.command_args", os.Args),
+		slog.Any("process.command_args", run.CommandArgs(os.Args, o.Redact)),
 		slog.String("process.runtime.name", "go"),
 		slog.String("process.runtime.version", "test"))
 	go r.RunFunc(fn)

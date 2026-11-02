@@ -75,7 +75,7 @@ socket/                  A daemon's Unix socket and its clients' dial: 0700 dir,
   dial.go                Dialer for http.Transport: refuses another user's files; no daemon is remote with the start command
   socket_test.go         Modes, removal on Close, stale and live sockets, the lock, not a socket, other owner, long path, no daemon
 lifecycle/               Run owns main: setup, default logger, process.start, the stop sequence, process.stop/crash, flush, exit code
-  lifecycle.go           Package doc, options (Grace, Heartbeat, Logging), Run and start: logger, Check, SDKs, slog.SetDefault, process.start
+  lifecycle.go           Package doc, options (Grace, Heartbeat, Logging, RedactFlags), Run and start: logger, Check, SDKs, slog.SetDefault, process.start
   run.go                 The reasons; OnStop, Stop, Go over the run in ctx
   signals.go             SIGINT/SIGTERM/SIGHUP to the cause, a later signal forces; the signal codes (129, 130, 143)
   heartbeat.go           process.heartbeat every interval until the stop
@@ -87,6 +87,8 @@ lifecycle/               Run owns main: setup, default logger, process.start, th
     run/                 The run state and the stop sequence, shared by lifecycle and lifecycletest
       run.go             Run in ctx, Options, Cause; New, FromContext, OnStop, Go, Stop (first cause, late ones logged), Force
       stop.go            RunFunc, Wait (grace timer, forced, flush), Outcome, sequence (cancel, goroutines, steps reversed, fn), the last line
+      args.go            CommandArgs: os.Args for process.start with the RedactFlags values replaced
+      args_test.go       Both flag forms, repeats, dash values, after --, no value, prefixes, input unchanged
   lifecycletest/         The stop sequence in-process for a service test
     lifecycletest.go     Run(t, fn, opts) Result: the run over a buffer logger set as slog.Default, no signals or SDKs; Lines for contracttest
     lifecycletest_test.go  Stop order after the Go drain, default logger in and restored, failing steps, panics, two runs, grace forces

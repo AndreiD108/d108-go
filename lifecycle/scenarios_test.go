@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -26,6 +27,7 @@ const (
 type scenario struct {
 	fn   lifecycle.Func
 	opts []lifecycle.Option
+	args []string // after the test binary's own; TestMain runs the scenario before flags parse
 }
 
 // logStep registers a stop step that writes one line, so the test reads the order steps ran in.
@@ -54,6 +56,16 @@ func signalFromEnv() syscall.Signal {
 }
 
 var scenarios = map[string]scenario{
+	"redact": {
+		fn: func(context.Context, *slog.Logger) error {
+			if !slices.Equal(os.Args[len(os.Args)-3:], []string{"--pepper", "pp-secret", "--format=json"}) {
+				return errors.New("os.Args changed: " + strings.Join(os.Args, " "))
+			}
+			return nil
+		},
+		opts: []lifecycle.Option{lifecycle.RedactFlags("pepper")},
+		args: []string{"--pepper", "pp-secret", "--format=json"},
+	},
 	"clean": {fn: func(ctx context.Context, log *slog.Logger) error {
 		logStep(ctx, log, "a", nil)
 		logStep(ctx, log, "b", nil)

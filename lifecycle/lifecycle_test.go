@@ -45,7 +45,7 @@ type result struct {
 func run(t *testing.T, scenario string, env ...string) result {
 	t.Helper()
 	dir := t.TempDir()
-	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	cmd := exec.Command(os.Args[0], append([]string{"-test.run=^$"}, scenarios[scenario].args...)...)
 	cmd.Env = append(cleanEnv(), envScenario+"="+scenario, envLogDir+"="+dir, "LOG_OUTPUT=file")
 	cmd.Env = append(cmd.Env, env...)
 	var stderr bytes.Buffer
@@ -155,6 +155,21 @@ func equal(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+func TestRedactFlagsMasksProcessStartOnly(t *testing.T) {
+	r := run(t, "redact")
+	if r.code != 0 {
+		t.Fatalf("exit %d; stderr %s", r.code, r.stderr)
+	}
+	start, ok := find(r.lines, "process.start")
+	if !ok {
+		t.Fatal("no process.start")
+	}
+	args := start.str("process.command_args")
+	if strings.Contains(args, "pp-secret") || !strings.Contains(args, `"--pepper","redacted","--format=json"]`) {
+		t.Errorf("process.command_args %s, want the pepper value redacted and the rest as given", args)
+	}
 }
 
 func TestCleanReturn(t *testing.T) {

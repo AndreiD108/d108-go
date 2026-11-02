@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -126,6 +127,15 @@ func TestStopOrder(t *testing.T) {
 	last := lines[len(lines)-1]
 	if last.str("reason") != "app" || last.str("service.name") != "lifecycletest" {
 		t.Errorf("last line %v", last)
+	}
+}
+
+func TestRedactFlags(t *testing.T) {
+	defer func(args []string) { os.Args = args }(os.Args)
+	os.Args = []string{"app", "--pepper=pp-secret"}
+	res := lifecycletest.Run(t, func(context.Context, *slog.Logger) error { return nil }, lifecycle.RedactFlags("pepper"))
+	if got := decode(t, res)[0].str("process.command_args"); got != `["app","--pepper=redacted"]` {
+		t.Errorf("process.command_args %s", got)
 	}
 }
 
