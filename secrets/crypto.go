@@ -35,15 +35,17 @@ type envelope struct {
 	Ciphertext      string `json:"ciphertext"`
 }
 
-// deriveKey is HKDF-SHA256 over the key file and the machine id:
-// secret = keyFile || NUL || source || NUL || value, salt and info fixed. The source is in
-// the secret and in the AAD, so an envelope made on one platform cannot be opened on the
-// other even with the same id string.
-func deriveKey(keyFile []byte, machine machineID) ([]byte, error) {
+// deriveKey is HKDF-SHA256 over the key file, the machine id and the app's pepper:
+// secret = keyFile || NUL || source || NUL || value || NUL || pepper, salt and info fixed.
+// The pepper is in the secret, not the info, because in a private repo it is secret too; it
+// comes last, so any string it holds keeps the parts apart. The source is in the secret and
+// in the AAD, so an envelope made on one platform cannot be opened on the other even with
+// the same id string.
+func deriveKey(keyFile []byte, machine machineID, pepper string) ([]byte, error) {
 	if len(keyFile) != keyFileSize {
 		return nil, fmt.Errorf("key file holds %d bytes, not %d", len(keyFile), keyFileSize)
 	}
-	secret := append(append([]byte{}, keyFile...), []byte("\x00"+machine.Source+"\x00"+machine.Value)...)
+	secret := append(append([]byte{}, keyFile...), []byte("\x00"+machine.Source+"\x00"+machine.Value+"\x00"+pepper)...)
 	return hkdf.Key(sha256.New, secret, []byte(kdfSalt), kdfInfo, keySize)
 }
 
@@ -58,12 +60,12 @@ func gcm(key []byte) (cipher.AEAD, error) {
 }
 
 // seal encrypts the names and values into an envelope with a fresh nonce.
-func seal(values map[string]string, keyFile []byte, machine machineID) ([]byte, error) {
+func seal(values map[string]string, keyFile []byte, machine machineID, pepper string) ([]byte, error) {
 	plain, err := json.Marshal(values)
 	if err != nil {
 		return nil, err
 	}
-	key, err := deriveKey(keyFile, machine)
+	key, err := deriveKey(keyFile, machine, pepper)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +101,7 @@ var (
 
 // open decrypts an envelope. The machine id source must match the envelope's: the file was
 // made on this platform or it cannot be opened.
-func open(data, keyFile []byte, machine machineID) (map[string]string, error) {
+func open(data, keyFile []byte, machine machineID, pepper string) (map[string]string, error) {
 	var env envelope
 	if err := json.Unmarshal(data, &env); err != nil {
 		return nil, fmt.Errorf("%w: %w", errFormat, err)
@@ -118,7 +120,7 @@ func open(data, keyFile []byte, machine machineID) (map[string]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: bad ciphertext", errFormat)
 	}
-	key, err := deriveKey(keyFile, machine)
+	key, err := deriveKey(keyFile, machine, pepper)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errOpen, err)
 	}

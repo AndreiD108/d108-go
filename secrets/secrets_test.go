@@ -19,6 +19,8 @@ import (
 
 var id = identity.Identity{Name: "sample-tool", Version: "dev", InstanceID: "01TEST", PID: 1}
 
+const pepper = "pp-k7q2m4x9wb"
+
 // setup gives the test its own Config directory and a fixed machine id.
 func setup(t *testing.T) string {
 	t.Helper()
@@ -37,7 +39,7 @@ func setMachine(t *testing.T, m machineID) {
 
 func TestRoundTrip(t *testing.T) {
 	dir := setup(t)
-	s := Open(id)
+	s := Open(id, pepper)
 	if err := s.Save("token", "t-1"); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +76,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Error("the file holds a name or a value in clear")
 	}
 	// A second Store over the same directory reads what the first wrote.
-	got, err := Open(id).Load("other")
+	got, err := Open(id, pepper).Load("other")
 	if err != nil || got != "o-1" {
 		t.Errorf("second store: %q, %v", got, err)
 	}
@@ -82,7 +84,7 @@ func TestRoundTrip(t *testing.T) {
 
 func TestDeleteAndUnknown(t *testing.T) {
 	setup(t)
-	s := Open(id)
+	s := Open(id, pepper)
 	if _, err := s.Load("none"); failure.ClassOf(err) != failure.NotFound {
 		t.Errorf("Load on an empty store: %v", err)
 	}
@@ -109,7 +111,7 @@ func TestDeleteAndUnknown(t *testing.T) {
 
 func TestOtherMachineIsAuth(t *testing.T) {
 	dir := setup(t)
-	if err := Open(id).Save("token", "t"); err != nil {
+	if err := Open(id, pepper).Save("token", "t"); err != nil {
 		t.Fatal(err)
 	}
 	cases := map[string]machineID{
@@ -119,7 +121,7 @@ func TestOtherMachineIsAuth(t *testing.T) {
 	for name, m := range cases {
 		t.Run(name, func(t *testing.T) {
 			setMachine(t, m)
-			s := Open(id)
+			s := Open(id, pepper)
 			_, err := s.Load("token")
 			if failure.ClassOf(err) != failure.Auth || !strings.Contains(err.Error(), "cannot be read on this machine") {
 				t.Errorf("Load: %v", err)
@@ -133,16 +135,46 @@ func TestOtherMachineIsAuth(t *testing.T) {
 		if err := os.Remove(filepath.Join(dir, KeyFileName)); err != nil {
 			t.Fatal(err)
 		}
-		_, err := Open(id).Load("token")
+		_, err := Open(id, pepper).Load("token")
 		if failure.ClassOf(err) != failure.Auth || !strings.Contains(err.Error(), "key file is missing") {
 			t.Errorf("Load: %v", err)
 		}
 	})
 }
 
+func TestPepper(t *testing.T) {
+	for _, p := range []string{"pp-k7q2m4x9wb", "github.com/someone/public-tool", "", "ü \x00 two\nlines"} {
+		t.Run(p, func(t *testing.T) {
+			setup(t)
+			if err := Open(id, p).Save("token", "t"); err != nil {
+				t.Fatal(err)
+			}
+			got, err := Open(id, p).Load("token")
+			if err != nil || got != "t" {
+				t.Errorf("Load = %q, %v", got, err)
+			}
+		})
+	}
+	t.Run("other pepper", func(t *testing.T) {
+		setup(t)
+		if err := Open(id, "pp-aaaaaaaaaa").Save("token", "t"); err != nil {
+			t.Fatal(err)
+		}
+		for _, other := range []string{"pp-bbbbbbbbbb", "", "pp-aaaaaaaaaa\x00"} {
+			s := Open(id, other)
+			if _, err := s.Load("token"); failure.ClassOf(err) != failure.Auth {
+				t.Errorf("Load with %q: %v", other, err)
+			}
+			if err := s.Save("token", "t2"); failure.ClassOf(err) != failure.Auth {
+				t.Errorf("Save with %q: %v", other, err)
+			}
+		}
+	})
+}
+
 func TestDamagedFileIsAuth(t *testing.T) {
 	dir := setup(t)
-	s := Open(id)
+	s := Open(id, pepper)
 	if err := s.Save("token", "t"); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +199,7 @@ func TestDamagedFileIsAuth(t *testing.T) {
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
 		}
-		if err := Open(id).Save("token", "t"); err != nil {
+		if err := Open(id, pepper).Save("token", "t"); err != nil {
 			t.Fatal(err)
 		}
 		data, err := os.ReadFile(path)
@@ -194,7 +226,7 @@ func TestDamagedFileIsAuth(t *testing.T) {
 
 func TestConcurrentSaves(t *testing.T) {
 	setup(t)
-	s := Open(id)
+	s := Open(id, pepper)
 	var wg sync.WaitGroup
 	for g := range 2 {
 		wg.Go(func() {
@@ -217,7 +249,7 @@ func TestConcurrentSaves(t *testing.T) {
 func TestFirstSavesFromTwoStores(t *testing.T) {
 	for range 50 {
 		setup(t)
-		a, b := Open(id), Open(id)
+		a, b := Open(id, pepper), Open(id, pepper)
 		var wg sync.WaitGroup
 		for i, s := range []*Store{a, b} {
 			wg.Go(func() {
@@ -227,7 +259,7 @@ func TestFirstSavesFromTwoStores(t *testing.T) {
 			})
 		}
 		wg.Wait()
-		v, err := Open(id).Load("k")
+		v, err := Open(id, pepper).Load("k")
 		if err != nil || (v != "x" && v != "xx") {
 			t.Fatalf("after two first saves: %q, %v", v, err)
 		}
@@ -247,7 +279,7 @@ func TestFailedFirstSavePublishesNoKey(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	err := Open(id).Save("k", "v")
+	err := Open(id, pepper).Save("k", "v")
 	if failure.ClassOf(err) != failure.Permission {
 		t.Errorf("Save: %v", err)
 	}
@@ -262,7 +294,7 @@ func TestFailedFirstSavePublishesNoKey(t *testing.T) {
 
 func TestDoctorSection(t *testing.T) {
 	setup(t)
-	s := Open(id)
+	s := Open(id, pepper)
 	section := func() map[string]map[string]any {
 		data, err := json.Marshal(doctor.Build(context.Background(), id))
 		if err != nil {
@@ -304,6 +336,7 @@ func TestFixture(t *testing.T) {
 		KeyFile         string            `json:"key_file"`
 		MachineIDSource string            `json:"machine_id_source"`
 		MachineID       string            `json:"machine_id"`
+		Pepper          string            `json:"pepper"`
 		Envelope        string            `json:"envelope"`
 		Values          map[string]string `json:"values"`
 	}
@@ -322,7 +355,10 @@ func TestFixture(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(fx.Envelope), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := Open(id)
+	if fx.Pepper == "" || len(fx.Values) == 0 {
+		t.Fatalf("fixture lacks its pepper or values: %+v", fx)
+	}
+	s := Open(id, fx.Pepper)
 	for name, want := range fx.Values {
 		got, err := s.Load(name)
 		if err != nil || got != want {

@@ -115,14 +115,14 @@ config/                  Settings (section 9.5): config.json then the environmen
   doctor.go              The "settings" section: a snapshot at Load with value and source; secret fields as set or unset; the error item on a failed Load
   config_test.go         Precedence matrix, Prefix(""), every error message, the size cap, secret values redacted, bad structs panic, embedded and pointers
   doctor_test.go         Doctor items and sources, secret fields and groups, the settings section after a failed Load
-secrets/                 One encrypted file of names and values (section 9.5): AES-256-GCM, HKDF over a key file and the machine id
+secrets/                 One encrypted file of names and values (section 9.5): AES-256-GCM, HKDF over key file, machine id, pepper
   store.go               Package doc, Store (Open, Save, Load, Delete, Names), read and write through atomicfile, failure classes
   crypto.go              The file format constants, envelope, deriveKey, seal, open; errFormat and errOpen
   machine.go             machineID, the source labels, readMachine hook for tests, normalize
   machine_linux.go       /etc/machine-id
   machine_darwin.go      IOPlatformUUID from ioreg
   doctor.go              The "secrets" section: names only, "none", or one error item
-  secrets_test.go        Round trip, modes, no clear text, delete, other machine or platform is auth, damaged files, concurrent saves, doctor, fixture
+  secrets_test.go        Round trip, modes, delete, peppers; other machine, platform or pepper is auth; damaged, concurrency, doctor, fixture
   testdata/
     secrets.json         Copy of ../d108/golden/secrets.json: one envelope with its inputs and plaintext
 contracttest/            Lines against the contract in tests: the logcheck binary on PATH, skip without it
