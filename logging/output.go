@@ -12,7 +12,7 @@ import (
 	"github.com/AndreiD108/d108-go/paths"
 )
 
-// The outputs of standard.md section 5. Stderr renders text; the other two write JSON lines.
+// The outputs of contract.md section 5. Stderr renders text; the other two write JSON lines.
 const (
 	OutputStdout = "stdout"
 	OutputFile   = "file"
@@ -39,9 +39,9 @@ type Settings struct {
 	Err error
 }
 
-// Resolve reads the environment for id by the order of standard.md section 5:
-// <APP>_LOG_OUTPUT, LOG_OUTPUT, JOURNAL_STREAM matching stdout, a container marker file, then
-// the file; <APP>_LOG_LEVEL, LOG_LEVEL, then info.
+// Resolve reads the environment for id by the order of contract.md section 5:
+// <APP>_LOG_OUTPUT, LOG_OUTPUT, JOURNAL_STREAM matching stdout, stdout being the container's
+// log, then the file; <APP>_LOG_LEVEL, LOG_LEVEL, then info.
 func Resolve(id identity.Identity) Settings {
 	s := Settings{Output: OutputFile, OutputSource: "default", Level: slog.LevelInfo, LevelSource: "default"}
 	s.Dir = paths.For(id.Name, paths.Prefix(id.Prefix)).Logs
@@ -64,10 +64,8 @@ func Resolve(id identity.Identity) Settings {
 		switch {
 		case journalMatchesStdout():
 			s.Output, s.OutputSource = OutputStdout, "JOURNAL_STREAM matches stdout"
-		case fileExists("/.dockerenv"):
-			s.Output, s.OutputSource = OutputStdout, "/.dockerenv exists"
-		case fileExists("/run/.containerenv"):
-			s.Output, s.OutputSource = OutputStdout, "/run/.containerenv exists"
+		case containerLogIsStdout():
+			s.Output, s.OutputSource = OutputStdout, "stdout is the container's log"
 		}
 	}
 
@@ -128,6 +126,31 @@ func journalMatchesStdout() bool {
 		return false
 	}
 	return uint64(st.Dev) == wantDev && uint64(st.Ino) == wantIno
+}
+
+// Seams for tests: the files that mark a container, and the stdout of its first process.
+var (
+	containerMarkers = []string{"/.dockerenv", "/run/.containerenv"}
+	containerLog     = "/proc/1/fd/1"
+)
+
+// containerLogIsStdout reports whether the process runs in a container and its stdout is the
+// container's log, the stdout of PID 1. A command run by exec or piped inside the container
+// has another stdout, so its result is not mixed with log lines.
+func containerLogIsStdout() bool {
+	inContainer := false
+	for _, m := range containerMarkers {
+		inContainer = inContainer || fileExists(m)
+	}
+	if !inContainer {
+		return false
+	}
+	log, err := os.Stat(containerLog)
+	if err != nil {
+		return false
+	}
+	out, err := os.Stdout.Stat()
+	return err == nil && os.SameFile(log, out)
 }
 
 func fileExists(path string) bool {

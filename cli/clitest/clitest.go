@@ -5,7 +5,7 @@
 //
 // The runner gets the test's ctx, not one from lifecycle.Run: a runner that calls
 // lifecycle.OnStop, Stop or Go panics here (an internal failure in the result). Commands
-// rarely need them (standard.md section 9.1); one that does is tested as lifecycle tests
+// rarely need them (contract.md section 9.1); one that does is tested as lifecycle tests
 // itself, in a child process.
 package clitest
 

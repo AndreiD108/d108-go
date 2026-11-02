@@ -1,8 +1,8 @@
 # d108-go
 
-The Go library of the d108 observability contract: `identity`, `failure`, `logging`, `paths`,
+The Go library of the d108 contract: `identity`, `failure`, `logging`, `paths`,
 `atomicfile`, `work`, `tracing`, `metrics`, `httpserver`, `lifecycle`, `cli`, `doctor`,
-`config` and `secrets`. The contract (`standard.md`, schema, golden corpus, `logcheck`) is the
+`config` and `secrets`. The contract (`contract.md`, schema, golden corpus, `logcheck`) is the
 private repo `github.com/AndreiD108/d108`; `CLAUDE.md` maps this module. MIT license.
 
 ## Use it

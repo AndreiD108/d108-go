@@ -5,14 +5,14 @@ import (
 	"unicode/utf8"
 )
 
-// MaxLineBytes is the longest line written, newline included (standard.md section 2.3).
+// MaxLineBytes is the longest line written, newline included (contract.md section 2.3).
 const MaxLineBytes = 64 << 10
 
 // MinKeptBytes is the shortest a string value is cut to.
 const MinKeptBytes = 256
 
 // truncate cuts string values until the serialized line fits MaxLineBytes, by the rules of
-// standard.md section 2.3: the longest string value first (ties to the key written first),
+// contract.md section 2.3: the longest string value first (ties to the key written first),
 // cut in the middle by the excess, to no less than MinKeptBytes, each value at most once.
 // It returns the serialized line and whether anything was cut.
 func (l *line) truncate() ([]byte, bool) {

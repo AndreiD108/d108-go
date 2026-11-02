@@ -1,6 +1,6 @@
 // Package identity names the running program once: service.name, service.version,
 // service.instance.id and the pid. Logging and tracing both read the same Identity, so the
-// three values never differ between the two (standard.md section 9).
+// three values never differ between the two (contract.md section 9).
 package identity
 
 import (
@@ -73,13 +73,13 @@ func (id Identity) EnvPrefix() string {
 	return EnvPrefixFor(id.Name)
 }
 
-// EnvPrefixFor derives the environment prefix from a service name by the rule of standard.md
+// EnvPrefixFor derives the environment prefix from a service name by the rule of contract.md
 // section 5: upper case, "-" as "_", plus a trailing underscore.
 func EnvPrefixFor(name string) string {
 	return strings.ToUpper(strings.ReplaceAll(name, "-", "_")) + "_"
 }
 
-// resolveVersion follows standard.md section 9.4: the linker variable, then the module
+// resolveVersion follows contract.md section 9.4: the linker variable, then the module
 // version from `go install pkg@version`, then the VCS revision with "-dirty", then "dev".
 func resolveVersion() string {
 	if version != "" {

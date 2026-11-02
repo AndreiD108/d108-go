@@ -1,4 +1,4 @@
-// Package secrets keeps an app's secrets (standard.md section 9.5): API tokens and anything
+// Package secrets keeps an app's secrets (contract.md section 9.5): API tokens and anything
 // else that may not sit in plain text. One file, `<Config>/secrets.enc`, holds every name
 // and value, encrypted with AES-256-GCM under a key derived with HKDF-SHA256 from a random
 // key file next to it (`<Config>/secrets.key`, made on the first Save), this machine's id

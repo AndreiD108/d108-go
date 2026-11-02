@@ -1,6 +1,6 @@
 // Package lifecycle owns main: Run sets up logging, tracing and metrics from the identity,
 // writes process.start, runs the app's function and takes every exit through one stop
-// sequence (standard.md section 9.1). The causes are the function returning, SIGINT, SIGTERM
+// sequence (contract.md section 9.1). The causes are the function returning, SIGINT, SIGTERM
 // or SIGHUP, Stop, a panic in the function or in a goroutine started with Go, and a Go
 // goroutine returning an error. The sequence cancels ctx, waits for the Go goroutines, runs
 // the OnStop steps in reverse order, waits for the function, writes process.stop or
@@ -26,7 +26,7 @@
 // sequence; so does a panic in a goroutine started with plain go (section 6).
 //
 // Run makes its logger the default of log/slog, so a line written through slog.Info or a
-// library that logs through slog.Default is the standard's line. A service test runs fn
+// library that logs through slog.Default is the contract's line. A service test runs fn
 // through the same sequence in-process with lifecycletest.Run.
 package lifecycle
 

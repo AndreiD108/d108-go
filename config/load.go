@@ -1,4 +1,4 @@
-// Package config loads an app's settings (standard.md section 9.5): a struct filled from
+// Package config loads an app's settings (contract.md section 9.5): a struct filled from
 // `<Config>/config.json` by its json tags, then from the environment by its env tags, with
 // `go-envconfig` as the one parser for both. A setting is a field with both tags; a nested
 // struct is a group (`json:"sync" env:", prefix=SYNC_"`) and nests in the file. The file's

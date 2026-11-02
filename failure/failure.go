@@ -1,5 +1,5 @@
 // Package failure classes errors and maps the classes to the shared exit-code table of
-// standard.md section 9.2. A classed error carries a message, the next step the caller
+// contract.md section 9.2. A classed error carries a message, the next step the caller
 // should take, and details for the error envelope the CLI writes on stderr.
 package failure
 
@@ -172,7 +172,7 @@ type envelope struct {
 	Details  map[string]any `json:"details,omitempty"`
 }
 
-// Write encodes err as the one-line JSON error envelope of standard.md section 9.2:
+// Write encodes err as the one-line JSON error envelope of contract.md section 9.2:
 // {"class","message","next_step","details"}. Details that cannot be encoded are dropped;
 // class, message and next step always survive.
 func Write(w io.Writer, err error) error {

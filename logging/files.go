@@ -34,7 +34,7 @@ func (s writerSink) write(b []byte, _ meta) {
 // eventFormatter makes the line for an event the sink writes about itself.
 type eventFormatter func(level slog.Level, event string, attrs ...slog.Attr) []byte
 
-// fileSink appends lines to <dir>/<name>.<YYYY-MM-DD>.jsonl by the rules of standard.md
+// fileSink appends lines to <dir>/<name>.<YYYY-MM-DD>.jsonl by the rules of contract.md
 // section 5: date checked on every write, one write per line, retention, size cap, and a
 // log.dropped count after failed writes.
 type fileSink struct {

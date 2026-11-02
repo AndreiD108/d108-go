@@ -13,7 +13,7 @@ import (
 	"github.com/AndreiD108/d108-go/lifecycle"
 )
 
-// The server of standard.md section 9.1: the database closes after the consumer, because Run
+// The server of contract.md section 9.1: the database closes after the consumer, because Run
 // waits for the Go goroutines before the steps; the http step drains the requests and makes
 // serve return.
 func Example() {

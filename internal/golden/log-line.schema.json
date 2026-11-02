@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "log-line.schema.json",
-  "title": "One log line (see standard.md section 2)",
+  "title": "One log line (see contract.md section 2)",
   "type": "object",
   "required": [
     "timestamp",

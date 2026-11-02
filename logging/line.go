@@ -15,13 +15,13 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// MaxKeyBytes is the longest key written; longer keys are dropped (standard.md section 2.3).
+// MaxKeyBytes is the longest key written; longer keys are dropped (contract.md section 2.3).
 const MaxKeyBytes = 128
 
 // LevelFatal is the level written as FATAL (severity_number 21).
 const LevelFatal = slog.LevelError + 4
 
-// fixedKeys are the keys of standard.md section 2.1. A call-site attribute with one of
+// fixedKeys are the keys of contract.md section 2.1. A call-site attribute with one of
 // these keys is written as attr.<key>.
 var fixedKeys = map[string]bool{
 	"timestamp": true, "severity_number": true, "severity_text": true, "event_name": true,
@@ -214,7 +214,7 @@ func (l *line) addError(err error) {
 }
 
 // addAny converts any other Go value: an object flattens with dots, an array becomes its
-// JSON text, a scalar stays a scalar, null is left out (standard.md section 2.2).
+// JSON text, a scalar stays a scalar, null is left out (contract.md section 2.2).
 func (l *line) addAny(key string, v any) {
 	l.addPlain(key, plainValue(reflect.ValueOf(v), 0))
 }

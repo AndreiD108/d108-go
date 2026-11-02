@@ -202,12 +202,10 @@ func TestOutputSelection(t *testing.T) {
 	t.Setenv("JOURNAL_STREAM", "")
 	t.Setenv("GOLDEN_LOG_OUTPUT", "")
 	t.Setenv("LOG_OUTPUT", "")
+	defer func(m []string) { containerMarkers = m }(containerMarkers)
+	containerMarkers = nil
 	s := Resolve(testID)
-	if fileExists("/.dockerenv") || fileExists("/run/.containerenv") {
-		if s.Output != OutputStdout {
-			t.Errorf("inside a container: %+v", s)
-		}
-	} else if s.Output != OutputFile || s.OutputSource != "default" {
+	if s.Output != OutputFile || s.OutputSource != "default" {
 		t.Errorf("default: %+v", s)
 	}
 	if !strings.HasSuffix(s.Dir, "/golden/logs") && !strings.HasSuffix(s.Dir, "/Logs/golden") {
@@ -238,6 +236,49 @@ func TestOutputSelection(t *testing.T) {
 		if s = Resolve(testID); s.Output != OutputFile {
 			t.Errorf("LOG_OUTPUT=file must win over the journal: %+v", s)
 		}
+	}
+}
+
+func TestContainerLogOnlyWhenStdoutIsPID1s(t *testing.T) {
+	t.Setenv("JOURNAL_STREAM", "")
+	t.Setenv("GOLDEN_LOG_OUTPUT", "")
+	t.Setenv("LOG_OUTPUT", "")
+	dir := t.TempDir()
+	marker, pid1Out, ownOut := dir+"/.containerenv", dir+"/pid1-stdout", dir+"/own-stdout"
+	for _, p := range []string{marker, pid1Out, ownOut} {
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func(m []string, l string, out *os.File) {
+		containerMarkers, containerLog, os.Stdout = m, l, out
+	}(containerMarkers, containerLog, os.Stdout)
+	containerMarkers, containerLog = []string{dir + "/.dockerenv", marker}, pid1Out
+
+	stdoutTo := func(path string) {
+		f, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = f.Close() })
+		os.Stdout = f
+	}
+
+	stdoutTo(ownOut)
+	if s := Resolve(testID); s.Output != OutputFile || s.OutputSource != "default" {
+		t.Errorf("a command piped or run by exec in a container must keep stdout for its result: %+v", s)
+	}
+	stdoutTo(pid1Out)
+	if s := Resolve(testID); s.Output != OutputStdout || s.OutputSource != "stdout is the container's log" {
+		t.Errorf("the container's main process: %+v", s)
+	}
+	containerMarkers = []string{dir + "/.dockerenv"}
+	if s := Resolve(testID); s.Output != OutputFile {
+		t.Errorf("no marker, no container: %+v", s)
+	}
+	containerMarkers, containerLog = []string{marker}, dir+"/unreadable"
+	if s := Resolve(testID); s.Output != OutputFile {
+		t.Errorf("PID 1's stdout unreadable: %+v", s)
 	}
 }
 

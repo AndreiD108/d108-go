@@ -51,7 +51,7 @@ func CORS(origins ...string) Option { return func(s *Server) { s.cors = origins 
 // Pprof serves net/http/pprof under /debug/pprof/, outside the request middleware.
 func Pprof() Option { return func(s *Server) { s.pprof = true } }
 
-// Server is an http.Server with the standard's request handling around the app's handler.
+// Server is an http.Server with the contract's request handling around the app's handler.
 type Server struct {
 	*http.Server
 	cors  []string

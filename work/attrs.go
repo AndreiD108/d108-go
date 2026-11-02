@@ -1,4 +1,4 @@
-// Package work is the unit of work of standard.md section 4: one wide event per CLI command
+// Package work is the unit of work of contract.md section 4: one wide event per CLI command
 // run (command.run) and per handled request (request.handled, from the HTTP middleware or
 // from Request for a socket or RPC server), a span that continues the caller's trace,
 // attributes gathered while the unit runs, TRACEPARENT for child processes and job.progress

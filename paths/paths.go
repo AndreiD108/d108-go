@@ -1,4 +1,4 @@
-// Package paths resolves the six per-app directories of standard.md section 9.3 on Linux
+// Package paths resolves the six per-app directories of contract.md section 9.3 on Linux
 // and macOS. Resolution for each: the app's own variable (<APP>_CONFIG_DIR and so on), then
 // the XDG variable, then the platform default. The package does not create the directories.
 package paths
@@ -22,7 +22,7 @@ type Paths struct {
 	Data string
 	// State holds what the app rebuilds over time; it stays on the machine.
 	State string
-	// Logs holds the log files of standard.md section 5.
+	// Logs holds the log files of contract.md section 5.
 	Logs string
 	// Cache holds what the app can refetch.
 	Cache string

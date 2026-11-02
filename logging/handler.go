@@ -1,4 +1,4 @@
-// Package logging writes the JSON line of standard.md section 2 through log/slog: output
+// Package logging writes the JSON line of contract.md section 2 through log/slog: output
 // selection by environment, level, dated files with retention and a size cap, the 64 KiB
 // line limit, text rendering on stderr, and per-work attributes read from the context.
 //

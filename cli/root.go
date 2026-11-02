@@ -1,4 +1,4 @@
-// Package cli builds the Cobra tree of a tool by standard.md section 9.2: Root makes the root
+// Package cli builds the Cobra tree of a tool by contract.md section 9.2: Root makes the root
 // with the persistent --format flag and the doctor subcommand, Group makes a command that
 // only holds subcommands, Command makes a leaf. Execute runs the tree with injected streams:
 // each leaf runs inside work.Command, so one command.run line ends the run; a returned error

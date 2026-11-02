@@ -1,7 +1,7 @@
 # d108-go
 
-The Go library of the d108 observability contract (`../d108/standard.md`): one package per
-job, built in the order the standard's section 9 lists them. This batch holds the parts that
+The Go library of the d108 contract (`contract.md` in the private repo `AndreiD108/d108`): one
+package per job, built in the order the contract's section 9 lists them. This batch holds the parts that
 name the program and write the line (`identity`, `failure`, `logging`, `paths`, `atomicfile`)
 the units of work with the OTel SDK wiring (`work`, `tracing`, `metrics`, `httpserver`), a daemon's socket (`socket`), the
 process owner (`lifecycle`, with `lifecycletest` for service tests), the CLI kit (`cli`, `cli/clitest`, `doctor`) and the two kinds of
@@ -28,7 +28,7 @@ identity/                service.name, service.version, service.instance.id (ULI
 failure/                 Classed errors, the shared exit-code table 0–8 plus 130 and 143, the stderr envelope
   failure.go             Class constants, Register (9–125), New, Wrap, ClassOf, Code, ExitCode, From, Write
   failure_test.go        Table, class of plain and context errors, Wrap cause, Register limits, envelope shape
-logging/                 slog.Handler writing the standard's JSON line; files, cap, retention, text on stderr
+logging/                 slog.Handler writing the contract's JSON line; files, cap, retention, text on stderr
   handler.go             New with its options (Writer, Level for tests), SettingsOf (what the logger does), the handler, fallback
   line.go                The ordered line: fixed keys, attribute flattening, errors to exception.*, JSON encoding
   value.go               plainValue: any Go value to JSON-shaped data by reflection; non-finite floats as strings

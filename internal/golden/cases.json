@@ -1,5 +1,5 @@
 {
-  "about": "Conformance corpus for every logging library (standard.md). Each case is one call in a fixed context. A library passes when, for every case, its line parses to exactly the expected object, 'timestamp' is the first key, nothing is written when expected is null, and every check in 'checks' holds.",
+  "about": "Conformance corpus for every logging library (contract.md). Each case is one call in a fixed context. A library passes when, for every case, its line parses to exactly the expected object, 'timestamp' is the first key, nothing is written when expected is null, and every check in 'checks' holds.",
   "context": {
     "service.name": "golden",
     "service.version": "1.0.0",

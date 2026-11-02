@@ -14,7 +14,7 @@ import (
 // Format is an output format a command declares and the user selects with --format.
 type Format string
 
-// The formats of standard.md section 9.2.
+// The formats of contract.md section 9.2.
 const (
 	JSON  Format = "json"
 	JSONL Format = "jsonl"
