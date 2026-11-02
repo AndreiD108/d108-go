@@ -10,6 +10,15 @@
 // Under lifecycle.Run the stop step "http" is the server's drain: Shutdown waits for the
 // running requests, so the steps registered before it (store, watcher) run after the drain,
 // and ListenAndServe returns once the step has run.
+//
+// A daemon serves the same server on its Unix socket, or on a network address when other
+// machines call it, through Serve:
+//
+//	ln, err := socket.Listen(ctx, socket.Path(paths.For(id.Name).Runtime, id.Name))
+//	if err != nil {
+//		return err
+//	}
+//	return srv.Serve(ctx, ln)
 package httpserver
 
 import (
@@ -98,6 +107,16 @@ func New(log *slog.Logger, handler http.Handler, opts ...Option) *Server {
 // and returns when that stop has finished: running requests are done or the grace has passed
 // and their connections are closed.
 func (s *Server) ListenAndServe(ctx context.Context) error {
+	return s.run(ctx, s.Server.ListenAndServe)
+}
+
+// Serve is ListenAndServe on a listener the caller made: a Unix socket from socket.Listen, or
+// a network listener. It closes l when it returns.
+func (s *Server) Serve(ctx context.Context, l net.Listener) error {
+	return s.run(ctx, func() error { return s.Server.Serve(l) })
+}
+
+func (s *Server) run(ctx context.Context, serve func() error) error {
 	base := context.WithoutCancel(ctx)
 	s.BaseContext = func(net.Listener) context.Context { return base }
 	stopped := make(chan struct{})
@@ -107,7 +126,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		defer cancel()
 		_ = s.Shutdown(sctx)
 	})
-	err := s.Server.ListenAndServe()
+	err := serve()
 	if !stop() {
 		// The stop function ran or is running: wait for its Shutdown to finish.
 		<-stopped

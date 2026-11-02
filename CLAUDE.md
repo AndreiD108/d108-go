@@ -3,7 +3,7 @@
 The Go library of the d108 observability contract (`../d108/standard.md`): one package per
 job, built in the order the standard's section 9 lists them. This batch holds the parts that
 name the program and write the line (`identity`, `failure`, `logging`, `paths`, `atomicfile`)
-the units of work with the OTel SDK wiring (`work`, `tracing`, `metrics`, `httpserver`), the
+the units of work with the OTel SDK wiring (`work`, `tracing`, `metrics`, `httpserver`), a daemon's socket (`socket`), the
 process owner (`lifecycle`, with `lifecycletest` for service tests), the CLI kit (`cli`, `cli/clitest`, `doctor`) and the two kinds of
 configuration (`config`, `secrets`). `contracttest` checks lines against the contract in tests.
 `internal/golden` runs the contract's corpus through `logging` and is the acceptance test.
@@ -68,8 +68,12 @@ metrics/                 Metric SDK, same switch and resource
   metrics.go             Setup: OTLP gRPC exporter, periodic reader every 60 s; shutdown flushes
   metrics_test.go        Off: no SDK provider, no goroutines; on: provider, a counter, bounded shutdown
 httpserver/              http.Server with work.HTTP, /healthz, CORS, pprof
-  httpserver.go          New with Addr/CORS/Pprof, hand dispatch so r.Pattern stays the app's; ListenAndServe(ctx); Shutdown
-  httpserver_test.go     /healthz silent, panic line, no route for a plain handler, CORS, pprof, cancel waits for requests
+  httpserver.go          New with Addr/CORS/Pprof, hand dispatch so r.Pattern stays the app's; ListenAndServe(ctx), Serve(ctx, l); Shutdown
+  httpserver_test.go     /healthz silent, panic line, no route for a plain handler, CORS, pprof, cancel waits, Serve on unix and tcp
+socket/                  A daemon's Unix socket and its clients' dial: 0700 dir, 0600 socket, the user's own files only
+  socket.go              Package doc, Path, Listen (length limit, dir check, lock, stale socket removed, live one refused), owner checks
+  dial.go                Dialer for http.Transport: refuses another user's files; no daemon is remote with the start command
+  socket_test.go         Modes, removal on Close, stale and live sockets, the lock, not a socket, other owner, long path, no daemon
 lifecycle/               Run owns main: setup, default logger, process.start, the stop sequence, process.stop/crash, flush, exit code
   lifecycle.go           Package doc, options (Grace, Heartbeat, Logging), Run and start: logger, Check, SDKs, slog.SetDefault, process.start
   run.go                 The reasons; OnStop, Stop, Go over the run in ctx

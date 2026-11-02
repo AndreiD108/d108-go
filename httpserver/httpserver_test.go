@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +20,7 @@ import (
 
 	"github.com/AndreiD108/d108-go/identity"
 	"github.com/AndreiD108/d108-go/logging"
+	"github.com/AndreiD108/d108-go/socket"
 )
 
 func newLog(t *testing.T) (*slog.Logger, *bytes.Buffer) {
@@ -185,6 +190,77 @@ func TestListenAndServeStopsOnContextCancel(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("ListenAndServe did not return after cancel")
+	}
+}
+
+// TestServeOnUnixAndTCP serves the same server on a socket.Listen listener and a TCP one: the
+// request context carries ctx's logger, cancel returns nil, and the socket file is gone after.
+func TestServeOnUnixAndTCP(t *testing.T) {
+	base, err := os.MkdirTemp("", "srv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	path := socket.Path(filepath.Join(base, "app"), "app")
+
+	cases := map[string]struct {
+		listen func() (net.Listener, error)
+		client func(addr string) (*http.Client, string)
+	}{
+		"unix": {
+			listen: func() (net.Listener, error) { return socket.Listen(context.Background(), path) },
+			client: func(string) (*http.Client, string) {
+				return &http.Client{Transport: &http.Transport{DialContext: socket.Dialer(path, "start")}}, "http://app"
+			},
+		},
+		"tcp": {
+			listen: func() (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") },
+			client: func(addr string) (*http.Client, string) { return http.DefaultClient, "http://" + addr },
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			log, _ := newLog(t)
+			srv := New(log, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if logging.FromContext(r.Context()) != log {
+					t.Error("request context lacks the logger")
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			ln, err := c.listen()
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(logging.NewContext(context.Background(), log))
+			done := make(chan error, 1)
+			go func() { done <- srv.Serve(ctx, ln) }()
+
+			client, url := c.client(ln.Addr().String())
+			resp, err := client.Get(url + "/v1/things")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusNoContent {
+				t.Errorf("status %d", resp.StatusCode)
+			}
+			client.CloseIdleConnections()
+
+			cancel()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Errorf("Serve: %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("Serve did not return after cancel")
+			}
+			if name == "unix" {
+				if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("socket file after Serve: %v", err)
+				}
+			}
+		})
 	}
 }
 
