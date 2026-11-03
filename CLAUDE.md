@@ -18,7 +18,7 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 
 <!-- BEGIN FILE TREE -->
 ```
-Makefile                 `test`, `lint`; `sync-contract` copies cases.json, the schema and secrets.json from ../d108
+Makefile                 `help` first; test lanes, `lint`, `fmt`, `tidy`, `sync-contract` (corpus from ../d108)
 .golangci.yaml           The house lint config: linter set, gofumpt and goimports
 LICENSE                  MIT
 README.md                One paragraph: what the module is, the licence
@@ -170,7 +170,93 @@ internal/
 
 ## Go rules
 
-- `make lint` before a commit: it writes the format fixes, then runs golangci-lint with
-  `.golangci.yaml`, the house config from the house-standard skill. Keep it clean.
-- An errcheck finding is handled or written `_ =` with the reason in a comment, never
-  excluded in the config.
+<!-- house-standard 2044f15 -->
+
+These are not defaults to deviate from: when a capability named below is needed, use the named
+choice.
+
+### Toolchain
+
+- The Go release the house-standard skill's Dependencies section names (the newest stable
+  release at least 2 days old), with its patch, as the `go` directive of `go.mod`. On the
+  desktop `g` installs and switches Go versions.
+- Lint with golangci-lint v2 and run tests through gotestsum, at the releases the same section
+  names (at least 7 days old, built for the chosen Go).
+- Read APIs with `go doc <package-or-symbol>` and the `LSP` tool (gopls) before reaching for
+  Read or Grep. Do not read a dependency's source tree unless both are insufficient.
+
+### Stack
+
+| Need | Use |
+|---|---|
+| CLI framework under the kit | `github.com/spf13/cobra` (the kit wraps it; `pflag` for flags) |
+| HTTP client, JSON | standard library |
+| HTTP router (daemon socket API, HTTP service) | `github.com/go-chi/chi/v5`, from the first route, served by the kit's `httpserver` on a daemon's socket (the kit's `socket`) or a network listener |
+| Postgres | `github.com/jackc/pgx/v5` and `pgx/v5/pgxpool` |
+| SQLite | `modernc.org/sqlite` (pure Go, no cgo) |
+| Crypto | standard library AES-GCM and `crypto/hkdf`; Argon2id from `golang.org/x/crypto`; stored secrets through the kit's `secrets` |
+| Interactive prompts | `charm.land/huh/v2` with `charm.land/lipgloss/v2`; the kit's `cli.ReadSecret` if just asking for secrets |
+| Terminal UI (spinners, progress, lists, full-screen views) | `charm.land/bubbletea/v2` with `charm.land/bubbles/v2` and `charm.land/lipgloss/v2` |
+| Tests | `github.com/stretchr/testify`, `net/http/httptest`, `github.com/testcontainers/testcontainers-go`; the kit's `cli/clitest` for CLI contract tests |
+
+SQL: handwritten queries in the owning store package. No sqlc, sqlx or ORM unless asked.
+
+### Lint
+
+Before a commit: `golangci-lint fmt --diff ./... ; golangci-lint fmt ./... && golangci-lint run ./...`
+(`make lint`; it writes the format fixes). `.golangci.yaml`:
+
+```yaml
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - errorlint
+    - bodyclose
+    - noctx
+    - testifylint
+    - revive
+  settings:
+    errcheck:
+      exclude-functions:
+        - (io.Closer).Close
+    revive:
+      rules:
+        - name: exported
+  exclusions:
+    rules:
+      # Test files use net.Listen / net.Dial without contexts.
+      - linters:
+          - noctx
+        path: _test\.go$
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+```
+
+### Test lanes
+
+- `unit`: `gotestsum --format pkgname-and-test-fails ./...` (`make test`). Go toolchain only:
+  no Docker, browser, network, running service, live remote or env file.
+- `integration`: build tag `integration` (`make test-integration`). Controlled fakes only:
+  `httptest` servers, fake processes, sanitized recordings, containers through
+  testcontainers. A missing dependency is `t.Skip` with a message that names it; the
+  integration package's `TestMain` records skips and exits 1 when every test skipped.
+- `race`: `gotestsum --format pkgname-and-test-fails -- -race <packages that run concurrently>`
+  (`make test-race`).
+- Tests never touch the user's real config, data or logs: set the `<APP>_*_DIR` variables under
+  a temp dir (`paths.TestEnv`).
+
+### Makefile
+
+`make` with no target prints the targets (`help` is first). Targets: `test`, `test-integration`,
+`test-race`, `lint`, `fmt`, `tidy`, `sync-contract`. No binary, no install, no `vendor/`: a
+release is a tag.
