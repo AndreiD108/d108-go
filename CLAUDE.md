@@ -21,7 +21,7 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 Makefile                 `test`, `lint`; `sync-contract` copies cases.json, the schema and secrets.json from ../d108
 .golangci.yaml           The house lint config: linter set, gofumpt and goimports
 LICENSE                  MIT
-README.md                What the module is (public), release tags, installing logcheck from the private repo
+README.md                One paragraph: what the module is, the licence
 identity/                service.name, service.version, service.instance.id (ULID), pid, env prefix
   identity.go            Identity struct, New (name check, version by ldflags > build info > vcs > dev), EnvPrefix
   identity_test.go       Fields, prefix rules, bad names panic, version resolution table
@@ -149,6 +149,7 @@ internal/
 - CLAUDE.md file trees mirror reality. Update the relevant CLAUDE.md in the same change as a file add/remove/rename/repurpose.
 - Tree descriptions: few words, elliptical, what the file is or a rough overview of its contents — not a sentence; ≤120 chars.
 - Directories with their own CLAUDE.md get a folder summary, not a recursive tree.
+- New dependencies: release at least 7 days old, project at least 1,000 GitHub stars and 6 months old. Otherwise write the code in this repo, or ask the user. Private and own repos exempt.
 
 ## Contract
 
@@ -156,13 +157,12 @@ internal/
   `../d108` and run `make sync-contract`. `TestCopiesMatchContract` fails while they differ.
 - This module is public (MIT); the contract repo `d108` is private. No Go import links them:
   tests check lines with `contracttest.Check`, which runs the `logcheck` binary from PATH and
-  skips without it. Installing `logcheck` needs `GOPRIVATE=github.com/AndreiD108/*` and git
-  credentials for `https://github.com` (README).
+  skips without it.
 - Put `contracttest.Check` in its own `t.Run("contract", ...)` when assertions follow it, so
   its skip does not skip them. One call per batch of lines, not per line.
 - Releases are tags `vX.Y.Z` on `main`; `v0.1.0` is the first (2026-10-29), `v0.1.1` the first
-  without the private dependency, `v0.2.0` the one where `secrets.Open` takes the pepper. Consumers require the tag, no
-  `replace`.
+  without the private dependency, `v0.2.0` the one where `secrets.Open` takes the pepper, and so
+  on. Consumers require the tag, no `replace`.
 - `logging.Event(name)` is the one way to set `event_name`; a plain `event_name` attribute is
   written as `attr.event_name` like any other fixed key.
 - An attribute whose value is an `error` becomes `exception.type` and `exception.message`
@@ -174,8 +174,3 @@ internal/
   `.golangci.yaml`, the house config from the house-standard skill. Keep it clean.
 - An errcheck finding is handled or written `_ =` with the reason in a comment, never
   excluded in the config.
-
-## Writing style
-
-Simplified Technical English in every file: short sentences, one term per thing, active voice.
-No "later" lists and no "proposed" labels; a thing is built or dropped with its reason.
