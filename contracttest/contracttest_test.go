@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 )
 
@@ -57,19 +56,14 @@ func check(t *testing.T, script string, lines [][]byte) *recorder {
 
 var good = [][]byte{[]byte("{}\n")}
 
-func TestOutcomes(t *testing.T) {
-	for _, tc := range []struct {
-		name, script           string
-		lines                  [][]byte
-		skipped, failed, fatal bool
-	}{
-		{name: "pass", script: "exit 0", lines: good},
-		{name: "missing", script: "", lines: good, skipped: true},
-		{name: "line fails", script: "echo '1: bad'; exit 1", lines: good, failed: true},
-		{name: "usage", script: "exit 2", lines: good, failed: true},
-		{name: "signal", script: "kill -9 $$", lines: good, failed: true},
-		{name: "no newline", script: "exit 0", lines: [][]byte{[]byte("{}")}, fatal: true},
-	} {
+type outcome struct {
+	name, script           string
+	lines                  [][]byte
+	skipped, failed, fatal bool
+}
+
+func checkOutcomes(t *testing.T, cases []outcome) {
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := check(t, tc.script, tc.lines)
 			if r.skipped != tc.skipped || r.failed != tc.failed || r.fatal != tc.fatal {
@@ -79,24 +73,10 @@ func TestOutcomes(t *testing.T) {
 	}
 }
 
-func TestReportReachesTheFailure(t *testing.T) {
-	r := check(t, "echo '2: schema: missing body'; exit 1", good)
-	if !r.failed || !strings.Contains(r.msg, "2: schema: missing body") {
-		t.Errorf("message %q", r.msg)
-	}
-}
-
-func TestOneRunOverTheJoinedLines(t *testing.T) {
-	out := filepath.Join(t.TempDir(), "seen")
-	r := check(t, `/bin/cat "$1" > `+out, [][]byte{[]byte("a\n"), []byte("b\n")})
-	if r.failed || r.skipped || r.fatal {
-		t.Fatalf("%+v", r)
-	}
-	seen, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(seen) != "a\nb\n" {
-		t.Errorf("logcheck saw %q", seen)
-	}
+// TestOutcomesWithoutARun covers the cases where logcheck never starts.
+func TestOutcomesWithoutARun(t *testing.T) {
+	checkOutcomes(t, []outcome{
+		{name: "missing", script: "", lines: good, skipped: true},
+		{name: "no newline", script: "exit 0", lines: [][]byte{[]byte("{}")}, fatal: true},
+	})
 }

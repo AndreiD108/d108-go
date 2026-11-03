@@ -10,7 +10,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/AndreiD108/d108-go/identity"
+	"github.com/AndreiD108/d108-go/internal/agentprobe"
 	"github.com/AndreiD108/d108-go/internal/otelres"
 	"github.com/AndreiD108/d108-go/logging"
 )
@@ -125,7 +125,7 @@ func loggingSection(id identity.Identity, s logging.Settings) Section {
 
 func telemetry(ctx context.Context) Section {
 	agent := Item{Key: "agent", Value: "reachable", Source: "TCP connect to " + AgentAddr}
-	if err := probe(ctx, AgentAddr); err != nil {
+	if err := agentprobe.Dial(ctx, AgentAddr); err != nil {
 		agent.Value = "not reachable"
 		agent.Note = "no collector on " + AgentAddr + ": log files stay on this machine, traces and metrics are dropped; install the agent (d108/agent/README.md). " + err.Error()
 	}
@@ -137,17 +137,6 @@ func telemetry(ctx context.Context) Section {
 		tracing = Item{Key: "tracing", Value: "on", Source: otelres.EndpointVar + "=" + endpoint}
 	}
 	return Section{Name: "telemetry", Items: []Item{agent, tracing}}
-}
-
-// probe opens one TCP connection to addr, bounded by ctx and one second.
-func probe(ctx context.Context, addr string) error {
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return err
-	}
-	return conn.Close()
 }
 
 // Text renders the report for a terminal: a section name, then its items as key, value,

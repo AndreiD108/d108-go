@@ -1,19 +1,25 @@
 package doctor
 
 import (
-	"context"
 	"encoding/json"
 	"log/slog"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/AndreiD108/d108-go/identity"
+	"github.com/AndreiD108/d108-go/internal/agentprobe"
 	"github.com/AndreiD108/d108-go/internal/otelres"
 	"github.com/AndreiD108/d108-go/logging"
 )
+
+func TestMain(m *testing.M) {
+	restore := agentprobe.Off()
+	code := m.Run()
+	restore()
+	os.Exit(code)
+}
 
 var id = identity.Identity{Name: "tool", Version: "1.2.3", InstanceID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", PID: 42}
 
@@ -106,28 +112,6 @@ func TestTelemetry(t *testing.T) {
 	s = section(Build(t.Context(), id), "telemetry")
 	if s["tracing"].Value != "on" || s["tracing"].Source != otelres.EndpointVar+"=http://127.0.0.1:4317" {
 		t.Errorf("tracing %+v", s["tracing"])
-	}
-}
-
-func TestProbe(t *testing.T) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := probe(t.Context(), l.Addr().String()); err != nil {
-		t.Errorf("listener not reachable: %v", err)
-	}
-	addr := l.Addr().String()
-	if err := l.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := probe(t.Context(), addr); err == nil {
-		t.Error("closed port reachable")
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := probe(ctx, addr); err == nil {
-		t.Error("cancelled ctx reachable")
 	}
 }
 

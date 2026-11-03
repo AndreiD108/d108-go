@@ -7,10 +7,12 @@ import (
 
 	"github.com/AndreiD108/d108-go/doctor"
 	"github.com/AndreiD108/d108-go/failure"
+	"github.com/AndreiD108/d108-go/internal/agentprobe"
 )
 
 func settings(t *testing.T) map[string]map[string]any {
 	t.Helper()
+	t.Cleanup(agentprobe.Off())
 	data, err := json.Marshal(doctor.Build(context.Background(), id))
 	if err != nil {
 		t.Fatal(err)

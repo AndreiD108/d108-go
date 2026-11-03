@@ -1,5 +1,5 @@
 // Package golden runs every case of the contract's corpus through logging and compares the
-// written line with the expected object.
+// written line with the expected object; the integration lane checks the lines with logcheck.
 package golden
 
 import (
@@ -17,7 +17,6 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/AndreiD108/d108-go/contracttest"
 	"github.com/AndreiD108/d108-go/failure"
 	"github.com/AndreiD108/d108-go/identity"
 	"github.com/AndreiD108/d108-go/logging"
@@ -74,8 +73,10 @@ func load(t *testing.T) corpus {
 	return c
 }
 
-func TestCorpus(t *testing.T) {
-	c := load(t)
+// writer sets the corpus's level variables and returns its logger over buf at the corpus's
+// clock.
+func writer(t *testing.T, c corpus) (*slog.Logger, *bytes.Buffer) {
+	t.Helper()
 	t.Setenv("LOG_LEVEL", c.Context.MinLevel)
 	t.Setenv("GOLDEN_LOG_LEVEL", "")
 	now, err := time.Parse(time.RFC3339Nano, c.Context.Now)
@@ -84,30 +85,40 @@ func TestCorpus(t *testing.T) {
 	}
 	id := identity.Identity{Name: c.Context.Name, Version: c.Context.Version, InstanceID: c.Context.InstanceID, PID: c.Context.PID}
 	var buf bytes.Buffer
-	log := logging.New(id, logging.Writer(&buf), logging.Now(func() time.Time { return now }))
+	return logging.New(id, logging.Writer(&buf), logging.Now(func() time.Time { return now })), &buf
+}
 
+// write runs one case's call through log and returns what it wrote to buf.
+func write(t *testing.T, log *slog.Logger, buf *bytes.Buffer, c call) []byte {
+	t.Helper()
+	buf.Reset()
+	ctx := context.Background()
+	if c.Run != nil {
+		runCase(ctx, log, c.Run)
+	} else {
+		ctx = spanContext(t, ctx, c)
+		level := parseLevel(t, c.Level)
+		attrs := attrsOf(t, c.Attrs)
+		if c.Event != nil {
+			attrs = append([]slog.Attr{logging.Event(*c.Event)}, attrs...)
+		}
+		if c.Error != nil {
+			attrs = append(attrs, slog.Any("error", errorOf(t, c.Error)))
+		}
+		log.LogAttrs(ctx, level, c.Msg, attrs...)
+	}
+	return append([]byte(nil), buf.Bytes()...)
+}
+
+func TestCorpus(t *testing.T) {
+	c := load(t)
+	log, buf := writer(t, c)
 	if len(c.Cases) != 16 {
 		t.Fatalf("corpus has %d cases, want 16", len(c.Cases))
 	}
 	for _, tc := range c.Cases {
 		t.Run(tc.Name, func(t *testing.T) {
-			buf.Reset()
-			ctx := context.Background()
-			if tc.Call.Run != nil {
-				runCase(ctx, log, tc.Call.Run)
-			} else {
-				ctx = spanContext(t, ctx, tc.Call)
-				level := parseLevel(t, tc.Call.Level)
-				attrs := attrsOf(t, tc.Call.Attrs)
-				if tc.Call.Event != nil {
-					attrs = append([]slog.Attr{logging.Event(*tc.Call.Event)}, attrs...)
-				}
-				if tc.Call.Error != nil {
-					attrs = append(attrs, slog.Any("error", errorOf(t, tc.Call.Error)))
-				}
-				log.LogAttrs(ctx, level, tc.Call.Msg, attrs...)
-			}
-			line := buf.Bytes()
+			line := write(t, log, buf, tc.Call)
 
 			if string(tc.Expected) == "null" {
 				if len(line) != 0 {
@@ -118,7 +129,6 @@ func TestCorpus(t *testing.T) {
 			if len(line) == 0 {
 				t.Fatal("nothing was written")
 			}
-			t.Run("contract", func(t *testing.T) { contracttest.Check(t, [][]byte{line}) })
 			if !bytes.HasPrefix(line, []byte(`{"timestamp":`)) {
 				t.Errorf("timestamp is not the first key: %.60s", line)
 			}
@@ -355,26 +365,5 @@ func checkOversized(t *testing.T, line []byte, got map[string]any, c call) {
 	}
 	if len(payload) < 256 {
 		t.Errorf("payload kept %d bytes, want at least 256", len(payload))
-	}
-}
-
-// TestCopiesMatchContract fails when the copies here differ from the contract repo next to
-// this one; `make sync-contract` refreshes them. It is skipped when that repo is absent.
-func TestCopiesMatchContract(t *testing.T) {
-	for _, pair := range [][2]string{
-		{"cases.json", "../../../d108/golden/cases.json"},
-		{"log-line.schema.json", "../../../d108/schema/log-line.schema.json"},
-	} {
-		source, err := os.ReadFile(pair[1])
-		if err != nil {
-			t.Skipf("contract repo not found: %v", err)
-		}
-		copy, err := os.ReadFile(pair[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(source, copy) {
-			t.Errorf("%s differs from %s; run make sync-contract", pair[0], pair[1])
-		}
 	}
 }

@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AndreiD108/d108-go/contracttest"
 	"github.com/AndreiD108/d108-go/failure"
 	"github.com/AndreiD108/d108-go/lifecycle"
 	"github.com/AndreiD108/d108-go/lifecycle/lifecycletest"
@@ -23,10 +22,25 @@ func (l line) str(key string) string {
 	return s
 }
 
-// decode checks every line against the contract and decodes it.
+// The runs of the tests below; lifecycletest_integration_test.go checks their lines.
+var runs = []func(*testing.T) []lifecycletest.Result{
+	func(t *testing.T) []lifecycletest.Result {
+		res, _ := runStopOrder(t)
+		return []lifecycletest.Result{res}
+	},
+	func(t *testing.T) []lifecycletest.Result { return []lifecycletest.Result{runRedactFlags(t)} },
+	func(t *testing.T) []lifecycletest.Result {
+		a, b := runFailingStepAndSecond(t)
+		return []lifecycletest.Result{a, b}
+	},
+	func(t *testing.T) []lifecycletest.Result { return []lifecycletest.Result{runPanicInGo(t)} },
+	func(t *testing.T) []lifecycletest.Result { return []lifecycletest.Result{runPanicInFn(t)} },
+	func(t *testing.T) []lifecycletest.Result { return []lifecycletest.Result{runGraceForces(t)} },
+	func(t *testing.T) []lifecycletest.Result { return []lifecycletest.Result{runConcurrent(t)} },
+}
+
 func decode(t *testing.T, res lifecycletest.Result) []line {
 	t.Helper()
-	t.Run("contract", func(t *testing.T) { contracttest.Check(t, res.Lines) })
 	var out []line
 	for _, raw := range res.Lines {
 		var l line
@@ -77,8 +91,7 @@ func step(ctx context.Context, log *slog.Logger, name string, err error) {
 	})
 }
 
-func TestStopOrder(t *testing.T) {
-	prev := slog.Default()
+func runStopOrder(t *testing.T) (lifecycletest.Result, []string) {
 	var mu sync.Mutex
 	var order []string
 	res := lifecycletest.Run(t, func(ctx context.Context, log *slog.Logger) error {
@@ -108,6 +121,12 @@ func TestStopOrder(t *testing.T) {
 		mu.Unlock()
 		return ctx.Err()
 	})
+	return res, order
+}
+
+func TestStopOrder(t *testing.T) {
+	prev := slog.Default()
+	res, order := runStopOrder(t)
 	if slog.Default() != prev {
 		t.Error("the default logger was not restored")
 	}
@@ -130,22 +149,34 @@ func TestStopOrder(t *testing.T) {
 	}
 }
 
-func TestRedactFlags(t *testing.T) {
+func runRedactFlags(t *testing.T) lifecycletest.Result {
 	defer func(args []string) { os.Args = args }(os.Args)
 	os.Args = []string{"app", "--pepper=pp-secret"}
-	res := lifecycletest.Run(t, func(context.Context, *slog.Logger) error { return nil }, lifecycle.RedactFlags("pepper"))
-	if got := decode(t, res)[0].str("process.command_args"); got != `["app","--pepper=redacted"]` {
+	return lifecycletest.Run(t, func(context.Context, *slog.Logger) error { return nil }, lifecycle.RedactFlags("pepper"))
+}
+
+func TestRedactFlags(t *testing.T) {
+	if got := decode(t, runRedactFlags(t))[0].str("process.command_args"); got != `["app","--pepper=redacted"]` {
 		t.Errorf("process.command_args %s", got)
 	}
 }
 
-func TestFailingStepAndSecondRun(t *testing.T) {
-	res := lifecycletest.Run(t, func(ctx context.Context, log *slog.Logger) error {
+func runFailingStepAndSecond(t *testing.T) (lifecycletest.Result, lifecycletest.Result) {
+	first := lifecycletest.Run(t, func(ctx context.Context, log *slog.Logger) error {
 		step(ctx, log, "a", nil)
 		step(ctx, log, "b", errors.New("close failed"))
 		lifecycle.OnStop(ctx, "c", func() error { panic("step boom") })
 		return failure.New(failure.NotFound, "no index", "run index rebuild")
 	})
+	second := lifecycletest.Run(t, func(ctx context.Context, log *slog.Logger) error {
+		step(ctx, log, "only", nil)
+		return nil
+	})
+	return first, second
+}
+
+func TestFailingStepAndSecondRun(t *testing.T) {
+	res, second := runFailingStepAndSecond(t)
 	if res.ExitCode != failure.Code(failure.NotFound) || res.Reason != lifecycle.ReasonError || !equal(res.FailedSteps, []string{"c", "b"}) {
 		t.Errorf("exit %d reason %q failed %v", res.ExitCode, res.Reason, res.FailedSteps)
 	}
@@ -155,10 +186,7 @@ func TestFailingStepAndSecondRun(t *testing.T) {
 		t.Errorf("last line %v", last)
 	}
 
-	res = lifecycletest.Run(t, func(ctx context.Context, log *slog.Logger) error {
-		step(ctx, log, "only", nil)
-		return nil
-	})
+	res = second
 	if res.ExitCode != 0 || res.Reason != lifecycle.ReasonDone || len(res.FailedSteps) != 0 {
 		t.Errorf("second run: exit %d reason %q failed %v", res.ExitCode, res.Reason, res.FailedSteps)
 	}
@@ -167,13 +195,17 @@ func TestFailingStepAndSecondRun(t *testing.T) {
 	}
 }
 
-func TestPanicInGo(t *testing.T) {
-	res := lifecycletest.Run(t, func(ctx context.Context, log *slog.Logger) error {
+func runPanicInGo(t *testing.T) lifecycletest.Result {
+	return lifecycletest.Run(t, func(ctx context.Context, log *slog.Logger) error {
 		step(ctx, log, "a", nil)
 		lifecycle.Go(ctx, "worker", func(ctx context.Context) error { panic("boom") })
 		<-ctx.Done()
 		return ctx.Err()
 	})
+}
+
+func TestPanicInGo(t *testing.T) {
+	res := runPanicInGo(t)
 	if res.ExitCode != 1 || res.Reason != "" || len(res.FailedSteps) != 0 {
 		t.Errorf("exit %d reason %q failed %v", res.ExitCode, res.Reason, res.FailedSteps)
 	}
@@ -187,10 +219,14 @@ func TestPanicInGo(t *testing.T) {
 	}
 }
 
-func TestPanicInFn(t *testing.T) {
-	res := lifecycletest.Run(t, func(ctx context.Context, log *slog.Logger) error {
+func runPanicInFn(t *testing.T) lifecycletest.Result {
+	return lifecycletest.Run(t, func(ctx context.Context, log *slog.Logger) error {
 		panic("fn boom")
 	})
+}
+
+func TestPanicInFn(t *testing.T) {
+	res := runPanicInFn(t)
 	if res.ExitCode != 1 || res.Reason != "" {
 		t.Errorf("exit %d reason %q failed %v", res.ExitCode, res.Reason, res.FailedSteps)
 	}
@@ -200,11 +236,15 @@ func TestPanicInFn(t *testing.T) {
 	}
 }
 
-func TestGraceForcesAHangingStep(t *testing.T) {
-	res := lifecycletest.Run(t, func(ctx context.Context, log *slog.Logger) error {
+func runGraceForces(t *testing.T) lifecycletest.Result {
+	return lifecycletest.Run(t, func(ctx context.Context, log *slog.Logger) error {
 		lifecycle.OnStop(ctx, "slow", func() error { select {} })
 		return nil
 	}, lifecycle.Grace(100*time.Millisecond))
+}
+
+func TestGraceForcesAHangingStep(t *testing.T) {
+	res := runGraceForces(t)
 	if res.Reason != lifecycle.ReasonForced || res.ExitCode != 0 {
 		t.Errorf("exit %d reason %q failed %v", res.ExitCode, res.Reason, res.FailedSteps)
 	}
@@ -214,9 +254,9 @@ func TestGraceForcesAHangingStep(t *testing.T) {
 	}
 }
 
-// Eight Go goroutines log at once while a step hangs past the grace and logs after the
-// harness returned; Lines is whole and stable.
-func TestConcurrentLinesAndLateWriter(t *testing.T) {
+// runConcurrent has eight Go goroutines log at once while a step hangs past the grace and
+// logs after the harness returned.
+func runConcurrent(t *testing.T) lifecycletest.Result {
 	released := make(chan struct{})
 	res := lifecycletest.Run(t, func(ctx context.Context, log *slog.Logger) error {
 		lifecycle.OnStop(ctx, "late", func() error {
@@ -237,6 +277,12 @@ func TestConcurrentLinesAndLateWriter(t *testing.T) {
 		return nil
 	}, lifecycle.Grace(100*time.Millisecond))
 	close(released)
+	return res
+}
+
+// Lines is whole and stable after a concurrent run and a late writer.
+func TestConcurrentLinesAndLateWriter(t *testing.T) {
+	res := runConcurrent(t)
 	n := len(res.Lines)
 	lines := decode(t, res)
 	ticks := 0

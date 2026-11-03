@@ -7,27 +7,13 @@ import (
 	"log/slog"
 	"math/rand"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/AndreiD108/d108-go/contracttest"
-	"github.com/AndreiD108/d108-go/identity"
 )
-
-const childEnv = "D108_LOGGING_CHILD_DIR"
-
-func TestMain(m *testing.M) {
-	if dir := os.Getenv(childEnv); dir != "" {
-		childWriter(dir)
-		os.Exit(0)
-	}
-	os.Exit(m.Run())
-}
 
 // fileLogger returns a logger writing dated files in a temp dir with a settable clock.
 func fileLogger(t *testing.T, now *time.Time, opts ...Option) (*slog.Logger, string) {
@@ -181,6 +167,11 @@ func TestRetention(t *testing.T) {
 }
 
 func TestConcurrentGoroutines(t *testing.T) {
+	writeGoroutines(t)
+}
+
+// writeGoroutines has 8 goroutines write 300 lines each to one file and returns its lines.
+func writeGoroutines(t *testing.T) [][]byte {
 	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
 	log, dir := fileLogger(t, &now, MaxFileBytes(0))
 	var wg sync.WaitGroup
@@ -195,44 +186,7 @@ func TestConcurrentGoroutines(t *testing.T) {
 		}(g)
 	}
 	wg.Wait()
-	checkFile(t, filepath.Join(dir, "golden.2026-10-27.jsonl"), 8*300)
-}
-
-func TestConcurrentProcesses(t *testing.T) {
-	if testing.Short() {
-		t.Skip("spawns 8 processes")
-	}
-	dir := t.TempDir()
-	var wg sync.WaitGroup
-	errs := make(chan error, 8)
-	for p := 0; p < 8; p++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			cmd := exec.Command(os.Args[0])
-			cmd.Env = append(os.Environ(), childEnv+"="+dir)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				errs <- err
-				t.Logf("child: %s", out)
-			}
-		}()
-	}
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		t.Error(err)
-	}
-	checkFile(t, filepath.Join(dir, "golden."+time.Now().UTC().Format("2006-01-02")+".jsonl"), 8*300)
-}
-
-// childWriter is the body of a child process: its own logger, 300 lines of mixed sizes.
-func childWriter(dir string) {
-	id := identity.New("golden")
-	log := New(id, Output(OutputFile), Dir(dir), MaxFileBytes(0))
-	r := rand.New(rand.NewSource(int64(os.Getpid())))
-	for i := 0; i < 300; i++ {
-		log.Info("line", "i", i, "pad", strings.Repeat("p", payloadSize(r)))
-	}
+	return fileLines(t, filepath.Join(dir, "golden.2026-10-27.jsonl"), 8*300)
 }
 
 // payloadSize is mostly small, one in four up to 70 KB, as the 2026-10-26 experiment.
@@ -243,8 +197,8 @@ func payloadSize(r *rand.Rand) int {
 	return r.Intn(1000)
 }
 
-// checkFile counts the lines of path and checks them against the contract.
-func checkFile(t *testing.T, path string, want int) {
+// fileLines reads the lines of path and checks their count.
+func fileLines(t *testing.T, path string, want int) [][]byte {
 	t.Helper()
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -259,7 +213,7 @@ func checkFile(t *testing.T, path string, want int) {
 	if len(lines) != want {
 		t.Errorf("%d lines, want %d", len(lines), want)
 	}
-	t.Run("contract", func(t *testing.T) { contracttest.Check(t, lines) })
+	return lines
 }
 
 func TestCapHoldsAcrossReopen(t *testing.T) {

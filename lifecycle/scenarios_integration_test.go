@@ -1,3 +1,5 @@
+//go:build integration
+
 package lifecycle_test
 
 import (
@@ -20,8 +22,13 @@ import (
 // The child process reads these; TestMain runs the scenario instead of the tests.
 const (
 	envScenario = "D108_LIFECYCLE_SCENARIO"
-	envLogDir   = "D108_LIFECYCLE_LOGDIR"
 	envSignal   = "D108_LIFECYCLE_SIGNAL"
+)
+
+// The scenarios' app; its directories come from the parent's paths.TestEnv.
+const (
+	childName   = "lifecycle-test"
+	childPrefix = "LIFECYCLE_TEST"
 )
 
 type scenario struct {
@@ -208,6 +215,5 @@ func runScenario(name string) {
 		fmt.Fprintf(os.Stderr, "unknown scenario %q\n", name)
 		os.Exit(99)
 	}
-	opts := append([]lifecycle.Option{lifecycle.Logging(logging.Dir(os.Getenv(envLogDir)))}, s.opts...)
-	lifecycle.Run(identity.Identity{Name: "lifecycle-test", Version: "1.0.0", InstanceID: "01JBX7Q2M9K4T8V6W3R5N1P0ZD", PID: os.Getpid()}, s.fn, opts...)
+	lifecycle.Run(identity.Identity{Name: childName, Version: "1.0.0", InstanceID: "01JBX7Q2M9K4T8V6W3R5N1P0ZD", PID: os.Getpid()}, s.fn, s.opts...)
 }

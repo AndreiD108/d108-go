@@ -13,9 +13,9 @@ import (
 
 	"github.com/AndreiD108/d108-go/cli"
 	"github.com/AndreiD108/d108-go/cli/clitest"
-	"github.com/AndreiD108/d108-go/contracttest"
 	"github.com/AndreiD108/d108-go/failure"
 	"github.com/AndreiD108/d108-go/identity"
+	"github.com/AndreiD108/d108-go/internal/agentprobe"
 )
 
 type hit struct {
@@ -27,6 +27,7 @@ type hit struct {
 // every way the library must handle, and the built-in doctor.
 func tree(t *testing.T) *cobra.Command {
 	t.Helper()
+	t.Cleanup(agentprobe.Off())
 	id := identity.Identity{Name: "tool", Version: "test", InstanceID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", PID: os.Getpid()}
 	root := cli.Root(id, cli.Short("A sample tool"))
 	msg := cli.Group(root, "messages", "Read and search messages")
@@ -461,18 +462,6 @@ func TestTreeRunsOnce(t *testing.T) {
 		}
 	}()
 	clitest.Run(t, root, "", "plain")
-}
-
-func TestLinesPassLogcheck(t *testing.T) {
-	clitest.Run(t, tree(t), "", "messages", "search", "--force", "deploy")
-	clitest.Run(t, tree(t), "", "boom")
-	clitest.Run(t, tree(t), "", "messages", "search", "--format", "xml", "deploy")
-	clitest.Run(t, tree(t), "", "fail", "remote")
-	lines := clitest.Raw(t)
-	if len(lines) != 4 {
-		t.Fatalf("%d lines: %s", len(lines), lines)
-	}
-	contracttest.Check(t, lines)
 }
 
 func TestStdinReachesTheRunner(t *testing.T) {

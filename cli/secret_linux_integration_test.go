@@ -1,3 +1,5 @@
+//go:build integration && linux
+
 package cli_test
 
 import (
@@ -15,6 +17,7 @@ import (
 
 	"github.com/AndreiD108/d108-go/cli"
 	"github.com/AndreiD108/d108-go/failure"
+	"github.com/AndreiD108/d108-go/internal/itest"
 	"github.com/AndreiD108/d108-go/logging"
 )
 
@@ -22,6 +25,7 @@ import (
 // blocking file a real stdin is, with its descriptor for the attribute checks.
 func pty(t *testing.T) (master *os.File, slave *os.File, slaveFd int) {
 	t.Helper()
+	itest.Test(t, "/dev/ptmx")
 	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
 	if err != nil {
 		t.Skipf("no /dev/ptmx: %v", err)

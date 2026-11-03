@@ -5,8 +5,6 @@ import (
 	"log/slog"
 	"math"
 	"testing"
-
-	"github.com/AndreiD108/d108-go/contracttest"
 )
 
 func TestNestedNonFiniteKeepsSiblings(t *testing.T) {
@@ -37,24 +35,31 @@ func TestNestedNonFiniteKeepsSiblings(t *testing.T) {
 	}
 }
 
+// The lines value_integration_test.go checks against the contract.
+var contractLines = []func(*slog.Logger){logInlineGroup, logMalformedNumbers, logCycle}
+
+func logInlineGroup(log *slog.Logger) {
+	log.WithGroup("db").With(slog.Group("", slog.Int("n", 1))).WithGroup("q").Info("x", slog.Group("", slog.String("s", "v")), "k", 2)
+}
+
 func TestInlineGroupUnderWithGroup(t *testing.T) {
 	log, buf := capture(t)
-	log.WithGroup("db").With(slog.Group("", slog.Int("n", 1))).WithGroup("q").Info("x", slog.Group("", slog.String("s", "v")), "k", 2)
-	raw := append([]byte(nil), buf.Bytes()...)
-	t.Run("contract", func(t *testing.T) { contracttest.Check(t, [][]byte{raw}) })
+	logInlineGroup(log)
 	got := one(t, buf)
 	if got["db.n"] != json.Number("1") || got["db.q.s"] != "v" || got["db.q.k"] != json.Number("2") {
 		t.Errorf("got %v", got)
 	}
 }
 
-func TestMalformedNumberBecomesString(t *testing.T) {
-	log, buf := capture(t)
+func logMalformedNumbers(log *slog.Logger) {
 	log.Info("n", "bad", json.Number("1.2.3"), "nan", json.Number("NaN"), "inf", json.Number("+Inf"),
 		"plus", json.Number("+1"), "lead", json.Number("01"), "hex", json.Number("0x1"),
 		"good", json.Number("42"), "neg", json.Number("-1.5e-3"), "sib", "kept")
-	raw := append([]byte(nil), buf.Bytes()...)
-	t.Run("contract", func(t *testing.T) { contracttest.Check(t, [][]byte{raw}) })
+}
+
+func TestMalformedNumberBecomesString(t *testing.T) {
+	log, buf := capture(t)
+	logMalformedNumbers(log)
 	got := one(t, buf)
 	want := map[string]any{
 		"bad": "1.2.3", "nan": "NaN", "inf": "+Inf", "plus": "+1", "lead": "01", "hex": "0x1",
@@ -95,13 +100,15 @@ type node struct {
 	V int `json:"v"`
 }
 
-func TestCyclicEmbeddedStructEnds(t *testing.T) {
-	log, buf := capture(t)
+func logCycle(log *slog.Logger) {
 	n := &node{V: 1}
 	n.node = n
 	log.Info("cycle", "n", n, "after", "kept")
-	raw := append([]byte(nil), buf.Bytes()...)
-	t.Run("contract", func(t *testing.T) { contracttest.Check(t, [][]byte{raw}) })
+}
+
+func TestCyclicEmbeddedStructEnds(t *testing.T) {
+	log, buf := capture(t)
+	logCycle(log)
 	got := one(t, buf)
 	if got["after"] != "kept" || got["n.v"] != json.Number("1") {
 		t.Errorf("got %v", got)

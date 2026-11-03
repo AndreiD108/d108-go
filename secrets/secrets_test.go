@@ -15,6 +15,7 @@ import (
 	"github.com/AndreiD108/d108-go/doctor"
 	"github.com/AndreiD108/d108-go/failure"
 	"github.com/AndreiD108/d108-go/identity"
+	"github.com/AndreiD108/d108-go/internal/agentprobe"
 )
 
 var id = identity.Identity{Name: "sample-tool", Version: "dev", InstanceID: "01TEST", PID: 1}
@@ -295,6 +296,7 @@ func TestFailedFirstSavePublishesNoKey(t *testing.T) {
 func TestDoctorSection(t *testing.T) {
 	setup(t)
 	s := Open(id, pepper)
+	t.Cleanup(agentprobe.Off())
 	section := func() map[string]map[string]any {
 		data, err := json.Marshal(doctor.Build(context.Background(), id))
 		if err != nil {
@@ -364,8 +366,5 @@ func TestFixture(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("Load(%s) = %q, %v; want %q", name, got, err, want)
 		}
-	}
-	if source, err := os.ReadFile("../../d108/golden/secrets.json"); err == nil && !bytes.Equal(source, data) {
-		t.Error("testdata/secrets.json differs from the contract repo; run make sync-contract")
 	}
 }

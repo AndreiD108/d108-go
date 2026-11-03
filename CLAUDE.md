@@ -19,7 +19,7 @@ Use this tree as a map — scan it to find the parts your task touches, then go 
 <!-- BEGIN FILE TREE -->
 ```
 Makefile                 `help` first; test lanes, `lint`, `fmt`, `tidy`, `sync-contract` (corpus from ../d108)
-.golangci.yaml           The house lint config: linter set, gofumpt and goimports
+.golangci.yaml           The house lint config: linter set, gofumpt and goimports; lints integration-tagged files too
 LICENSE                  MIT
 README.md                One paragraph: what the module is, the licence
 identity/                service.name, service.version, service.instance.id (ULID), pid, env prefix
@@ -40,7 +40,8 @@ logging/                 slog.Handler writing the contract's JSON line; files, c
   ctx_test.go            AttrSet on later lines, nesting, record over set over fixed precedence, nil set
   logging_test.go        Value conversions, errors, groups, context precedence, env level and output, fallback, text
   truncate_test.go       Longest first, ties, once per value, floor, UTF-8 boundaries, unfittable line, sentinel digits
-  files_test.go          Rollover, size cap and reopen, dropped count, partial write, retention, 8 goroutines and 8 processes
+  files_test.go          Rollover, size cap and reopen, dropped count, partial write, retention, 8 goroutines
+  files_integration_test.go  TestMain (child dispatch), 8 processes, the odd-value and 8-goroutine lines through logcheck
   value_test.go          Nested NaN keeps siblings, inline groups under WithGroup, json.Number grammar, structs, cycles
 paths/                   The six per-app directories on Linux and macOS, env overrides
   paths.go               Paths struct, For with the Prefix option (no trailing underscore), resolution order, TestEnv
@@ -59,17 +60,21 @@ work/                    Units of work (section 4): command.run, request.handled
   command_test.go        Line fields per outcome, end once, Add outside a unit, TRACEPARENT in, span attrs equal the line
   request_test.go        request.handled per outcome, caller.id on inner lines, traceparent in, bad traceparent is a root, span attrs
   http_test.go           Fields, panic 500 or abort, ErrAbortHandler line, 1xx, SetRoute via clone, traceparent, Flusher
-  env_test.go            Env nil without span, header values, round trip through a child test process
+  env_test.go            Env nil without span, header values
+  env_integration_test.go  TestMain (child dispatch), round trip through a child test process
   progress_test.go       Every twentieth, last item, small totals, unknown total by time, interval with total
 tracing/                 Trace SDK on when OTEL_EXPORTER_OTLP_ENDPOINT is set
   tracing.go             Setup: OTLP gRPC exporter, batcher, identity resource, W3C propagators; shutdown flushes
-  tracing_test.go        Off: no SDK provider, no goroutines; on: provider, propagator fields, bounded shutdown
+  tracing_test.go        Off: no SDK provider, no goroutines
+  tracing_integration_test.go  On: provider, propagator fields, bounded shutdown
 metrics/                 Metric SDK, same switch and resource
   metrics.go             Setup: OTLP gRPC exporter, periodic reader every 60 s; shutdown flushes
-  metrics_test.go        Off: no SDK provider, no goroutines; on: provider, a counter, bounded shutdown
+  metrics_test.go        Off: no SDK provider, no goroutines
+  metrics_integration_test.go  On: provider, a counter, bounded shutdown
 httpserver/              http.Server with work.HTTP, /healthz, CORS, pprof
   httpserver.go          New with Addr/CORS/Pprof, hand dispatch so r.Pattern stays the app's; ListenAndServe(ctx), Serve(ctx, l); Shutdown
-  httpserver_test.go     /healthz silent, panic line, no route for a plain handler, CORS, pprof, cancel waits, Serve on unix and tcp
+  httpserver_test.go     /healthz silent, panic line, no route for a plain handler, CORS, pprof, Serve on unix
+  httpserver_integration_test.go  Serve on tcp, ListenAndServe stops on cancel and waits for running requests
 socket/                  A daemon's Unix socket and its clients' dial: 0700 dir, 0600 socket, the user's own files only
   socket.go              Package doc, Path, Listen (length limit, dir check, lock, stale socket removed, live one refused), owner checks
   dial.go                Dialer for http.Transport: refuses another user's files; no daemon is remote with the start command
@@ -79,8 +84,9 @@ lifecycle/               Run owns main: setup, default logger, process.start, th
   run.go                 The reasons; OnStop, Stop, Go over the run in ctx
   signals.go             SIGINT/SIGTERM/SIGHUP to the cause, a later signal forces; the signal codes (129, 130, 143)
   heartbeat.go           process.heartbeat every interval until the stop
-  lifecycle_test.go      Parent side: runs the test binary per scenario, reads the log file, contract check, asserts
-  scenarios_test.go      The child scenarios: clean, signals, stop, failing and hanging steps, panics, late causes, forcing, cap, flush, default logger
+  run_integration_test.go  TestMain (child dispatch); run: the test binary per scenario under paths.TestEnv, its log lines, contract check
+  lifecycle_integration_test.go  Parent side: one test per scenario, asserts on exit code and lines
+  scenarios_integration_test.go  The child scenarios: clean, signals, stop, failing and hanging steps, panics, late causes, forcing, cap, flush, default logger
   internal_test.go       Heartbeat interval, second Run panics, foreign ctx panics
   example_test.go        The section 9.1 server, compiled
   internal/
@@ -92,6 +98,7 @@ lifecycle/               Run owns main: setup, default logger, process.start, th
   lifecycletest/         The stop sequence in-process for a service test
     lifecycletest.go     Run(t, fn, opts) Result: the run over a buffer logger set as slog.Default, no signals or SDKs; Lines for contracttest
     lifecycletest_test.go  Stop order after the Go drain, default logger in and restored, failing steps, panics, two runs, grace forces
+    lifecycletest_integration_test.go  Every run's lines through logcheck
 cli/                     The Cobra tree of a tool (section 9.2): --format, Output, envelope, work.Command per run
   root.go                Package doc, Root (identity, --format, doctor, help command, usage template with Formats), Group, IdentityOf
   command.go             Runner, Formats, Command (Use line); runLeaf: format check, work.Command, leaf in ctx, recover, args.flags
@@ -102,14 +109,15 @@ cli/                     The Cobra tree of a tool (section 9.2): --format, Outpu
   termios_linux.go       TCGETS and TCSETS
   termios_darwin.go      TIOCGETA and TIOCSETA
   cli_test.go            Sample tree through clitest: formats, envelope per class, usage and hook errors, panic, cancel, help, doctor
+  cli_integration_test.go  The sample tree's lines through logcheck
   ctx_test.go            Stderr, Flags, CommandPath in a runner and outside, the Use line in help, ReadSecret piped, blocked and cancelled
   envelope_test.go       details.command on every envelope and the app's own wins, help of an unknown command, __complete
-  secret_linux_test.go   ReadSecret on a pty from /dev/ptmx: echo off at the read and on after, blocking mode restored, cancel
+  secret_linux_integration_test.go  ReadSecret on a pty from /dev/ptmx: echo off at the read and on after, blocking mode restored, cancel
   clitest/               Run a tree in tests
     clitest.go           Run/RunContext (exit, stdout, stderr; debug logger to a buffer), Lines (decoded), Raw (for contracttest)
 doctor/                  The report behind every tool's doctor command
   doctor.go              Item/Section/Report, Add hook, Build (program, logging, telemetry probe), Text, ordered MarshalJSON
-  doctor_test.go         Env to items, logger in ctx wins, fallback, today's file, tracing switch, probe, Add order, text and JSON
+  doctor_test.go         Env to items, logger in ctx wins, fallback, today's file, tracing switch, Add order, text and JSON; probe off
 config/                  Settings (section 9.5): config.json then the environment through go-envconfig, one parser for both
   load.go                Package doc (precedence, file values as variable strings), Prefix option (no trailing underscore), Load, error classing (no secret value in a failure)
   fields.go              The struct walk: a setting is a field with json and env tags; tag parsing; the env-then-file Lookuper, resolved so far
@@ -125,19 +133,28 @@ secrets/                 One encrypted file of names and values (section 9.5): A
   machine_darwin.go      IOPlatformUUID from ioreg
   doctor.go              The "secrets" section: names only, "none", or one error item
   secrets_test.go        Round trip, modes, delete, peppers; other machine, platform or pepper is auth; damaged, concurrency, doctor, fixture
+  secrets_integration_test.go  testdata/secrets.json equals the one in ../d108
   testdata/
     secrets.json         Copy of ../d108/golden/secrets.json: one envelope with its inputs and plaintext
 contracttest/            Lines against the contract in tests: the logcheck binary on PATH, skip without it
   contracttest.go        Check(tb, lines): one logcheck run over a temp file; only a missing binary skips; Install
-  contracttest_test.go   A shell-script logcheck: pass, missing, exit 1, exit 2, signal, no newline, one run over the joined lines
+  contracttest_test.go   Missing logcheck, a line without its newline
+  contracttest_integration_test.go  A shell-script logcheck: pass, exit 1, exit 2, signal, one run over the joined lines
 internal/
+  itest/                 The integration lane's TestMain check, for every package with integration tests
+    itest.go             Test marks a test with what it needs; Main exits 1 when every marked test skipped
+    itest_test.go        All skipped, one ran, none marked, a failed run keeps its code
+  agentprobe/            doctor's TCP connect to the agent, a variable so unit tests do not dial
+    agentprobe.go        Dial (one connect, one second bound), Off for tests
+    agentprobe_integration_test.go  Dial on a listener, a closed port, a cancelled ctx
   otelres/               Shared by tracing and metrics
     otelres.go           EndpointVar switch, identity resource over the SDK default, error handler to the logger
     otelres_test.go      Resource attributes, Enabled, WARN line from the error handler
   golden/                Acceptance test against the contract's corpus
     cases.json           Copy of ../d108/golden/cases.json
     log-line.schema.json Copy of ../d108/schema/log-line.schema.json
-    golden_test.go       Every case through logging and contracttest; run cases emitted as work will; copy drift
+    golden_test.go       Every case through logging; run cases emitted as work will
+    golden_integration_test.go  The corpus's lines through logcheck; copy drift against ../d108
 ```
 <!-- END FILE TREE -->
 
@@ -157,7 +174,8 @@ internal/
   `../d108` and run `make sync-contract`. `TestCopiesMatchContract` fails while they differ.
 - This module is public (MIT); the contract repo `d108` is private. No Go import links them:
   tests check lines with `contracttest.Check`, which runs the `logcheck` binary from PATH and
-  skips without it.
+  skips without it. Those calls, and the reads of `../d108`, live in `_integration_test.go`
+  files, which start with `itest.Test(t, <what they need>)` under a `TestMain` calling `itest.Main`.
 - Put `contracttest.Check` in its own `t.Run("contract", ...)` when assertions follow it, so
   its skip does not skip them. One call per batch of lines, not per line.
 - Releases are tags `vX.Y.Z` on `main`; `v0.1.0` is the first (2026-10-29), `v0.1.1` the first

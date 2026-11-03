@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -14,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -149,118 +147,62 @@ func TestPprofOnlyWhenAsked(t *testing.T) {
 	}
 }
 
-func TestListenAndServeStopsOnContextCancel(t *testing.T) {
+// serveOnce serves a server on the listener: the request context carries ctx's logger and
+// cancel returns nil.
+func serveOnce(t *testing.T, listen func() (net.Listener, error), client func(addr string) (*http.Client, string)) {
+	t.Helper()
 	log, _ := newLog(t)
 	srv := New(log, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if logging.FromContext(r.Context()) != log {
 			t.Error("request context lacks the logger")
 		}
-		w.WriteHeader(http.StatusOK)
-	}), Addr("127.0.0.1:0"))
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	ln, err := listen()
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.Addr = ln.Addr().String()
-	_ = ln.Close()
-
 	ctx, cancel := context.WithCancel(logging.NewContext(context.Background(), log))
 	done := make(chan error, 1)
-	go func() { done <- srv.ListenAndServe(ctx) }()
+	go func() { done <- srv.Serve(ctx, ln) }()
 
-	var resp *http.Response
-	for range 50 {
-		resp, err = http.Get("http://" + srv.Addr + "/")
-		if err == nil {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	c, url := client(ln.Addr().String())
+	resp, err := c.Get(url + "/v1/things")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Errorf("status %d", resp.StatusCode)
+	}
+	c.CloseIdleConnections()
 
 	cancel()
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Errorf("ListenAndServe: %v", err)
+			t.Errorf("Serve: %v", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("ListenAndServe did not return after cancel")
+		t.Fatal("Serve did not return after cancel")
 	}
 }
 
-// TestServeOnUnixAndTCP serves the same server on a socket.Listen listener and a TCP one: the
-// request context carries ctx's logger, cancel returns nil, and the socket file is gone after.
-func TestServeOnUnixAndTCP(t *testing.T) {
+// TestServeOnUnix serves on a socket.Listen listener; the socket file is gone after.
+func TestServeOnUnix(t *testing.T) {
 	base, err := os.MkdirTemp("", "srv")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(base) })
 	path := socket.Path(filepath.Join(base, "app"), "app")
-
-	cases := map[string]struct {
-		listen func() (net.Listener, error)
-		client func(addr string) (*http.Client, string)
-	}{
-		"unix": {
-			listen: func() (net.Listener, error) { return socket.Listen(context.Background(), path) },
-			client: func(string) (*http.Client, string) {
-				return &http.Client{Transport: &http.Transport{DialContext: socket.Dialer(path, "start")}}, "http://app"
-			},
-		},
-		"tcp": {
-			listen: func() (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") },
-			client: func(addr string) (*http.Client, string) { return http.DefaultClient, "http://" + addr },
-		},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			log, _ := newLog(t)
-			srv := New(log, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if logging.FromContext(r.Context()) != log {
-					t.Error("request context lacks the logger")
-				}
-				w.WriteHeader(http.StatusNoContent)
-			}))
-			ln, err := c.listen()
-			if err != nil {
-				t.Fatal(err)
-			}
-			ctx, cancel := context.WithCancel(logging.NewContext(context.Background(), log))
-			done := make(chan error, 1)
-			go func() { done <- srv.Serve(ctx, ln) }()
-
-			client, url := c.client(ln.Addr().String())
-			resp, err := client.Get(url + "/v1/things")
-			if err != nil {
-				t.Fatal(err)
-			}
-			_ = resp.Body.Close()
-			if resp.StatusCode != http.StatusNoContent {
-				t.Errorf("status %d", resp.StatusCode)
-			}
-			client.CloseIdleConnections()
-
-			cancel()
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Errorf("Serve: %v", err)
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("Serve did not return after cancel")
-			}
-			if name == "unix" {
-				if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
-					t.Errorf("socket file after Serve: %v", err)
-				}
-			}
+	serveOnce(t,
+		func() (net.Listener, error) { return socket.Listen(context.Background(), path) },
+		func(string) (*http.Client, string) {
+			return &http.Client{Transport: &http.Transport{DialContext: socket.Dialer(path, "start")}}, "http://app"
 		})
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("socket file after Serve: %v", err)
 	}
 }
 
@@ -272,57 +214,5 @@ func TestShutdownBeforeServeIsNil(t *testing.T) {
 	}
 	if err := srv.ListenAndServe(context.Background()); err != nil {
 		t.Errorf("ListenAndServe after Shutdown: %v", err)
-	}
-}
-
-// TestListenAndServeWaitsForRunningRequests holds a request open across the cancel and checks
-// ListenAndServe returns only after the handler finished.
-func TestListenAndServeWaitsForRunningRequests(t *testing.T) {
-	log, _ := newLog(t)
-	entered := make(chan struct{})
-	release := make(chan struct{})
-	var finished atomic.Bool
-	srv := New(log, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		close(entered)
-		<-release
-		finished.Store(true)
-		w.WriteHeader(http.StatusOK)
-	}))
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv.Addr = ln.Addr().String()
-	_ = ln.Close()
-
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- srv.ListenAndServe(ctx) }()
-	go func() {
-		for range 50 {
-			resp, err := http.Get("http://" + srv.Addr + "/")
-			if err == nil {
-				_ = resp.Body.Close()
-				return
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-	}()
-	<-entered
-
-	cancel()
-	select {
-	case err := <-done:
-		t.Fatalf("ListenAndServe returned %v while a request was running", err)
-	case <-time.After(200 * time.Millisecond):
-	}
-	close(release)
-	select {
-	case err := <-done:
-		if err != nil || !finished.Load() {
-			t.Errorf("err %v, finished %v", err, finished.Load())
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("ListenAndServe did not return after the request finished")
 	}
 }
