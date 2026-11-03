@@ -3,6 +3,8 @@ package run
 import (
 	"slices"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestCommandArgs(t *testing.T) {
@@ -24,14 +26,8 @@ func TestCommandArgs(t *testing.T) {
 		{name: "executable named like a flag", in: []string{"--pepper", "x"}, want: []string{"--pepper", "x"}},
 	} {
 		in := slices.Clone(c.in)
-		if got := CommandArgs(c.in, names); !slices.Equal(got, c.want) {
-			t.Errorf("%s: %q, want %q", c.name, got, c.want)
-		}
-		if !slices.Equal(c.in, in) {
-			t.Errorf("%s: the input changed to %q", c.name, c.in)
-		}
+		assert.Equal(t, c.want, CommandArgs(c.in, names), c.name)
+		assert.Equal(t, in, c.in, "%s: the input changed", c.name)
 	}
-	if got := CommandArgs([]string{"app", "--pepper", "x"}, nil); !slices.Equal(got, []string{"app", "--pepper", "x"}) {
-		t.Errorf("no names: %q", got)
-	}
+	assert.Equal(t, []string{"app", "--pepper", "x"}, CommandArgs([]string{"app", "--pepper", "x"}, nil), "no names")
 }

@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/AndreiD108/d108-go/failure"
 	"github.com/AndreiD108/d108-go/identity"
 )
@@ -37,9 +40,7 @@ func setup(t *testing.T, file string) string {
 	t.Setenv("SAMPLE_TOOL_CONFIG_DIR", dir)
 	path := filepath.Join(dir, FileName)
 	if file != "" {
-		if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(path, []byte(file), 0o600))
 	}
 	return path
 }
@@ -55,9 +56,10 @@ func TestPrecedence(t *testing.T) {
 		{
 			name: "neither: defaults",
 			check: func(t *testing.T, cfg sample) {
-				if cfg.Workers != 4 || !cfg.DryRun || cfg.Sync.Interval != 5*time.Minute || cfg.Name != "" {
-					t.Errorf("got %+v", cfg)
-				}
+				assert.Equal(t, 4, cfg.Workers)
+				assert.True(t, cfg.DryRun)
+				assert.Equal(t, 5*time.Minute, cfg.Sync.Interval)
+				assert.Empty(t, cfg.Name)
 			},
 			source: map[string]string{"workers": "default", "name": "default", "sync.interval": "default"},
 		},
@@ -65,10 +67,11 @@ func TestPrecedence(t *testing.T) {
 			name: "file only",
 			file: `{"workers": 8, "name": "a", "dry_run": false, "sync": {"interval": "15m", "channels": ["general", "ops"]}}`,
 			check: func(t *testing.T, cfg sample) {
-				if cfg.Workers != 8 || cfg.Name != "a" || cfg.DryRun || cfg.Sync.Interval != 15*time.Minute ||
-					strings.Join(cfg.Sync.Channels, "|") != "general|ops" {
-					t.Errorf("got %+v", cfg)
-				}
+				assert.Equal(t, 8, cfg.Workers)
+				assert.Equal(t, "a", cfg.Name)
+				assert.False(t, cfg.DryRun)
+				assert.Equal(t, 15*time.Minute, cfg.Sync.Interval)
+				assert.Equal(t, []string{"general", "ops"}, cfg.Sync.Channels)
 			},
 			source: map[string]string{"workers": "file", "dry_run": "file", "sync.interval": "file", "sync.channels": "file"},
 		},
@@ -76,9 +79,9 @@ func TestPrecedence(t *testing.T) {
 			name: "env only",
 			env:  map[string]string{"SAMPLE_TOOL_WORKERS": "2", "SAMPLE_TOOL_SYNC_CHANNELS": "x, y"},
 			check: func(t *testing.T, cfg sample) {
-				if cfg.Workers != 2 || strings.Join(cfg.Sync.Channels, "|") != "x|y" || cfg.Sync.Interval != 5*time.Minute {
-					t.Errorf("got %+v", cfg)
-				}
+				assert.Equal(t, 2, cfg.Workers)
+				assert.Equal(t, []string{"x", "y"}, cfg.Sync.Channels)
+				assert.Equal(t, 5*time.Minute, cfg.Sync.Interval)
 			},
 			source: map[string]string{"workers": "env SAMPLE_TOOL_WORKERS", "sync.channels": "env SAMPLE_TOOL_SYNC_CHANNELS", "sync.interval": "default"},
 		},
@@ -87,9 +90,8 @@ func TestPrecedence(t *testing.T) {
 			file: `{"workers": 8, "sync": {"interval": "15m"}}`,
 			env:  map[string]string{"SAMPLE_TOOL_WORKERS": "2"},
 			check: func(t *testing.T, cfg sample) {
-				if cfg.Workers != 2 || cfg.Sync.Interval != 15*time.Minute {
-					t.Errorf("got %+v", cfg)
-				}
+				assert.Equal(t, 2, cfg.Workers)
+				assert.Equal(t, 15*time.Minute, cfg.Sync.Interval)
 			},
 			source: map[string]string{"workers": "env SAMPLE_TOOL_WORKERS", "sync.interval": "file"},
 		},
@@ -97,9 +99,9 @@ func TestPrecedence(t *testing.T) {
 			name: "explicit zero, false and empty in the file are kept over the defaults",
 			file: `{"workers": 0, "dry_run": false, "name": "", "sync": {"interval": "0s"}}`,
 			check: func(t *testing.T, cfg sample) {
-				if cfg.Workers != 0 || cfg.DryRun || cfg.Sync.Interval != 0 {
-					t.Errorf("got %+v", cfg)
-				}
+				assert.Zero(t, cfg.Workers)
+				assert.False(t, cfg.DryRun)
+				assert.Zero(t, cfg.Sync.Interval)
 			},
 			source: map[string]string{"workers": "file", "dry_run": "file", "name": "file", "sync.interval": "file"},
 		},
@@ -107,18 +109,14 @@ func TestPrecedence(t *testing.T) {
 			name: "map from an object",
 			file: `{"labels": {"team": "ops", "tier": "1"}}`,
 			check: func(t *testing.T, cfg sample) {
-				if cfg.Labels["team"] != "ops" || cfg.Labels["tier"] != "1" || len(cfg.Labels) != 2 {
-					t.Errorf("got %+v", cfg.Labels)
-				}
+				assert.Equal(t, map[string]string{"team": "ops", "tier": "1"}, cfg.Labels)
 			},
 		},
 		{
 			name: "null is not set",
 			file: `{"workers": null, "sync": null}`,
 			check: func(t *testing.T, cfg sample) {
-				if cfg.Workers != 4 {
-					t.Errorf("got %+v", cfg)
-				}
+				assert.Equal(t, 4, cfg.Workers)
 			},
 			source: map[string]string{"workers": "default"},
 		},
@@ -130,15 +128,11 @@ func TestPrecedence(t *testing.T) {
 				t.Setenv(k, v)
 			}
 			var cfg sample
-			if err := Load(context.Background(), id, &cfg); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, Load(context.Background(), id, &cfg))
 			tc.check(t, cfg)
 			got := settings(t)
 			for key, want := range tc.source {
-				if got[key]["source"] != want {
-					t.Errorf("source of %s = %v, want %s", key, got[key]["source"], want)
-				}
+				assert.Equal(t, want, got[key]["source"], "source of %s", key)
 			}
 		})
 	}
@@ -147,28 +141,22 @@ func TestPrecedence(t *testing.T) {
 func TestValueSetBeforeLoadIsKept(t *testing.T) {
 	setup(t, "")
 	cfg := sample{Workers: 2}
-	if err := Load(context.Background(), id, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Workers != 2 {
-		t.Errorf("Workers = %d", cfg.Workers)
-	}
+	require.NoError(t, Load(context.Background(), id, &cfg))
+	assert.Equal(t, 2, cfg.Workers)
 }
 
 func TestExplicitEmptyClearsPresetValue(t *testing.T) {
 	setup(t, `{"name": "", "sync": {"channels": []}}`)
 	t.Setenv("SAMPLE_TOOL_TOKEN", "")
 	cfg := sample{Name: "seed", Token: "seed", Sync: sync{Channels: []string{"seed"}}}
-	if err := Load(context.Background(), id, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Name != "" || cfg.Token != "" || len(cfg.Sync.Channels) != 0 {
-		t.Errorf("got %+v", cfg)
-	}
+	require.NoError(t, Load(context.Background(), id, &cfg))
+	assert.Empty(t, cfg.Name)
+	assert.Empty(t, cfg.Token)
+	assert.Empty(t, cfg.Sync.Channels)
 	got := settings(t)
-	if got["name"]["source"] != "file" || got["token"]["source"] != "env SAMPLE_TOOL_TOKEN" || got["token"]["value"] != "unset" {
-		t.Errorf("got %v", got)
-	}
+	assert.Equal(t, "file", got["name"]["source"])
+	assert.Equal(t, "env SAMPLE_TOOL_TOKEN", got["token"]["source"])
+	assert.Equal(t, "unset", got["token"]["value"])
 }
 
 type secretGroup struct {
@@ -183,15 +171,9 @@ func TestPrefixOff(t *testing.T) {
 	t.Setenv("WORKERS", "3")
 	t.Setenv("SAMPLE_TOOL_WORKERS", "7")
 	var cfg sample
-	if err := Load(context.Background(), id, &cfg, Prefix("")); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Workers != 3 {
-		t.Errorf("Workers = %d", cfg.Workers)
-	}
-	if settings(t)["workers"]["source"] != "env WORKERS" {
-		t.Errorf("source = %v", settings(t)["workers"]["source"])
-	}
+	require.NoError(t, Load(context.Background(), id, &cfg, Prefix("")))
+	assert.Equal(t, 3, cfg.Workers)
+	assert.Equal(t, "env WORKERS", settings(t)["workers"]["source"])
 }
 
 type withRequired struct {
@@ -323,22 +305,14 @@ func TestErrors(t *testing.T) {
 				t.Setenv(k, v)
 			}
 			err := Load(context.Background(), id, tc.cfg)
-			if err == nil {
-				t.Fatal("no error")
-			}
 			var fe *failure.Error
-			if !errors.As(err, &fe) || fe.Class != tc.class {
-				t.Fatalf("error %v, want class %s", err, tc.class)
-			}
+			require.ErrorAs(t, err, &fe)
+			require.Equal(t, tc.class, fe.Class, "error %v", err)
 			for _, part := range tc.message {
-				if !strings.Contains(fe.Message, part) {
-					t.Errorf("message %q lacks %q", fe.Message, part)
-				}
+				assert.Contains(t, fe.Message, part, "message")
 			}
 			for _, part := range tc.next {
-				if !strings.Contains(fe.NextStep, part) {
-					t.Errorf("next step %q lacks %q", fe.NextStep, part)
-				}
+				assert.Contains(t, fe.NextStep, part, "next step")
 			}
 		})
 	}
@@ -347,12 +321,8 @@ func TestErrors(t *testing.T) {
 func TestFileAtTheSizeCapLoads(t *testing.T) {
 	setup(t, `{"name": "`+strings.Repeat("a", MaxFileSize-12)+`"}`)
 	var cfg sample
-	if err := Load(context.Background(), id, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.Name) != MaxFileSize-12 {
-		t.Fatalf("name has %d bytes", len(cfg.Name))
-	}
+	require.NoError(t, Load(context.Background(), id, &cfg))
+	assert.Len(t, cfg.Name, MaxFileSize-12)
 }
 
 type withSecretPIN struct {
@@ -411,19 +381,12 @@ func TestSecretValueIsNotInTheFailure(t *testing.T) {
 			}
 			err := Load(context.Background(), id, tc.cfg)
 			var fe *failure.Error
-			if !errors.As(err, &fe) || fe.Class != tc.class {
-				t.Fatalf("error %v, want %s", err, tc.class)
-			}
-			if !strings.Contains(fe.Message, tc.message) {
-				t.Errorf("message %q lacks %q", fe.Message, tc.message)
-			}
-			if _, ok := fe.Details["value"]; ok {
-				t.Error("details carry the value")
-			}
+			require.ErrorAs(t, err, &fe)
+			require.Equal(t, tc.class, fe.Class, "error %v", err)
+			assert.Contains(t, fe.Message, tc.message)
+			assert.NotContains(t, fe.Details, "value", "details carry the value")
 			for e := err; e != nil; e = errors.Unwrap(e) {
-				if strings.Contains(e.Error(), value) {
-					t.Errorf("%q carries the value", e.Error())
-				}
+				assert.NotContains(t, e.Error(), value, "an error in the chain carries the value")
 			}
 		})
 	}
@@ -432,20 +395,14 @@ func TestSecretValueIsNotInTheFailure(t *testing.T) {
 func TestRequiredFromFile(t *testing.T) {
 	setup(t, `{"key": "k"}`)
 	var cfg withRequired
-	if err := Load(context.Background(), id, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Key != "k" {
-		t.Errorf("Key = %q", cfg.Key)
-	}
+	require.NoError(t, Load(context.Background(), id, &cfg))
+	assert.Equal(t, "k", cfg.Key)
 }
 
 func TestMissingFileIsFine(t *testing.T) {
 	setup(t, "")
 	var cfg sample
-	if err := Load(context.Background(), id, &cfg); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, Load(context.Background(), id, &cfg))
 }
 
 type badDefault struct {
@@ -455,9 +412,8 @@ type badDefault struct {
 func TestBadDefaultIsInternal(t *testing.T) {
 	setup(t, "")
 	err := Load(context.Background(), id, &badDefault{})
-	if failure.ClassOf(err) != failure.Internal || !strings.Contains(err.Error(), "default of setting n") {
-		t.Errorf("got %v", err)
-	}
+	assert.Equal(t, failure.Internal, failure.ClassOf(err), "got %v", err)
+	assert.ErrorContains(t, err, "default of setting n")
 }
 
 func TestBadStructsPanic(t *testing.T) {
@@ -491,12 +447,7 @@ func TestBadStructsPanic(t *testing.T) {
 	for name, cfg := range cases {
 		t.Run(name, func(t *testing.T) {
 			setup(t, "")
-			defer func() {
-				if recover() == nil {
-					t.Error("no panic")
-				}
-			}()
-			_ = Load(context.Background(), id, cfg)
+			assert.Panics(t, func() { _ = Load(context.Background(), id, cfg) })
 		})
 	}
 }
@@ -514,23 +465,23 @@ type Inner struct {
 func TestEmbeddedAndPointers(t *testing.T) {
 	setup(t, `{"base": "f", "own": "o", "sub": {"interval": "1h"}}`)
 	var cfg outer
-	if err := Load(context.Background(), id, &cfg); err != nil {
-		t.Fatal(err)
+	require.NoError(t, Load(context.Background(), id, &cfg))
+	assert.Equal(t, "f", cfg.Base)
+	if assert.NotNil(t, cfg.Own) {
+		assert.Equal(t, "o", *cfg.Own)
 	}
-	if cfg.Base != "f" || cfg.Own == nil || *cfg.Own != "o" || cfg.Sub == nil || cfg.Sub.Interval != time.Hour {
-		t.Errorf("got %+v", cfg)
+	if assert.NotNil(t, cfg.Sub) {
+		assert.Equal(t, time.Hour, cfg.Sub.Interval)
 	}
 	got := settings(t)
-	if got["base"]["value"] != "f" || got["own"]["value"] != "o" || got["sub.interval"]["value"] != "1h0m0s" {
-		t.Errorf("got %v", got)
-	}
+	assert.Equal(t, "f", got["base"]["value"])
+	assert.Equal(t, "o", got["own"]["value"])
+	assert.Equal(t, "1h0m0s", got["sub.interval"]["value"])
 	setup(t, "")
 	var empty outer
-	if err := Load(context.Background(), id, &empty); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, Load(context.Background(), id, &empty))
 	got = settings(t)
-	if got["own"]["value"] != "" || got["sub.interval"]["value"] != "5m0s" || got["base"]["value"] != "b" {
-		t.Errorf("got %v", got)
-	}
+	assert.Equal(t, "", got["own"]["value"]) //nolint:testifylint // the item's value is the empty string, not absent
+	assert.Equal(t, "5m0s", got["sub.interval"]["value"])
+	assert.Equal(t, "b", got["base"]["value"])
 }

@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type recorder struct {
@@ -39,9 +42,7 @@ func (r *recorder) Fatal(args ...any) {
 func check(t *testing.T, script string, lines [][]byte) *recorder {
 	dir := t.TempDir()
 	if script != "" {
-		if err := os.WriteFile(filepath.Join(dir, "logcheck"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "logcheck"), []byte("#!/bin/sh\n"+script+"\n"), 0o700))
 	}
 	t.Setenv("PATH", dir)
 	r := &recorder{TB: t}
@@ -66,9 +67,7 @@ func checkOutcomes(t *testing.T, cases []outcome) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := check(t, tc.script, tc.lines)
-			if r.skipped != tc.skipped || r.failed != tc.failed || r.fatal != tc.fatal {
-				t.Errorf("skipped %v failed %v fatal %v (%s); want %v %v %v", r.skipped, r.failed, r.fatal, r.msg, tc.skipped, tc.failed, tc.fatal)
-			}
+			assert.Equal(t, [3]bool{tc.skipped, tc.failed, tc.fatal}, [3]bool{r.skipped, r.failed, r.fatal}, "skipped, failed, fatal (%s)", r.msg)
 		})
 	}
 }

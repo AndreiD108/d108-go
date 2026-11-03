@@ -3,9 +3,11 @@
 package secrets
 
 import (
-	"bytes"
 	"os"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/d108-go/internal/itest"
 )
@@ -21,10 +23,6 @@ func TestFixtureMatchesContract(t *testing.T) {
 		t.Skipf("contract repo ../d108 not found: %v", err)
 	}
 	data, err := os.ReadFile("testdata/secrets.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(source, data) {
-		t.Error("testdata/secrets.json differs from the contract repo; run make sync-contract")
-	}
+	require.NoError(t, err)
+	assert.Equal(t, string(source), string(data), "testdata/secrets.json differs from the contract repo; run make sync-contract")
 }

@@ -2,29 +2,26 @@ package logging
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func cutParts(t *testing.T, v any) (head, tail string, n int) {
 	t.Helper()
 	s, _ := v.(string)
 	head, rest, ok := strings.Cut(s, "…[")
-	if !ok {
-		t.Fatalf("no sentinel in %.60q", s)
-	}
+	require.True(t, ok, "no sentinel in %.60q", s)
 	count, tail, ok := strings.Cut(rest, " bytes cut]…")
-	if !ok {
-		t.Fatalf("malformed sentinel in %.60q", rest)
-	}
-	if _, err := json.Number(count).Int64(); err != nil {
-		t.Fatalf("count %q", count)
-	}
-	v64, _ := json.Number(count).Int64()
-	return head, tail, int(v64)
+	require.True(t, ok, "malformed sentinel in %.60q", rest)
+	n, err := strconv.Atoi(count)
+	require.NoError(t, err, "count %q", count)
+	return head, tail, n
 }
 
 func TestTruncateCutsLongestFirstAndFits(t *testing.T) {
@@ -32,24 +29,15 @@ func TestTruncateCutsLongestFirstAndFits(t *testing.T) {
 	big := strings.Repeat("b", 70000)
 	mid := strings.Repeat("m", 1000)
 	log.Info("dump", "mid", mid, "big", big)
-	raw := buf.Bytes()
-	if len(raw) > MaxLineBytes {
-		t.Errorf("line is %d bytes", len(raw))
-	}
+	assert.LessOrEqual(t, buf.Len(), MaxLineBytes, "line length")
 	got := one(t, buf)
-	if got["mid"] != mid {
-		t.Error("the shorter value must stay whole")
-	}
+	assert.Equal(t, mid, got["mid"], "the shorter value must stay whole")
 	head, tail, n := cutParts(t, got["big"])
-	if !strings.HasPrefix(big, head) || !strings.HasSuffix(big, tail) || n != len(big)-len(head)-len(tail) {
-		t.Errorf("cut is inconsistent: head %d, tail %d, n %d", len(head), len(tail), n)
-	}
-	if len(head)-len(tail) > 1 || len(tail)-len(head) > 1 {
-		t.Errorf("halves differ: %d and %d", len(head), len(tail))
-	}
-	if got["log.truncated"] != true {
-		t.Error("log.truncated missing")
-	}
+	assert.True(t, strings.HasPrefix(big, head), "head is not the value's start")
+	assert.True(t, strings.HasSuffix(big, tail), "tail is not the value's end")
+	assert.Equal(t, len(big)-len(head)-len(tail), n, "bytes cut")
+	assert.InDelta(t, len(head), len(tail), 1, "halves differ")
+	assert.Equal(t, true, got["log.truncated"])
 }
 
 func TestTruncateBodyAndTies(t *testing.T) {
@@ -57,17 +45,13 @@ func TestTruncateBodyAndTies(t *testing.T) {
 	a := strings.Repeat("a", 40000)
 	b := strings.Repeat("b", 40000)
 	log.Info(a, "second", b)
+	assert.LessOrEqual(t, buf.Len(), MaxLineBytes, "line length")
 	got := one(t, buf)
-	if _, isCut := got["second"].(string); !isCut || strings.Contains(got["second"].(string), "…[") {
-		t.Error("on a tie the key written first (body) is cut, not the later one")
-	}
+	second, ok := got["second"].(string)
+	assert.True(t, ok, "second is not a string")
+	assert.NotContains(t, second, "…[", "on a tie the key written first (body) is cut, not the later one")
 	head, _, _ := cutParts(t, got["body"])
-	if !strings.HasPrefix(a, head) {
-		t.Error("body was not cut from its own content")
-	}
-	if len(buf.Bytes()) > MaxLineBytes {
-		t.Errorf("line is %d bytes", buf.Len())
-	}
+	assert.True(t, strings.HasPrefix(a, head), "body was not cut from its own content")
 }
 
 func TestTruncateEachValueOnceAndFloor(t *testing.T) {
@@ -85,34 +69,22 @@ func TestTruncateEachValueOnceAndFloor(t *testing.T) {
 			continue
 		}
 		cuts++
-		if len(s) < MinKeptBytes {
-			t.Errorf("%s kept %d bytes, under %d", k, len(s), MinKeptBytes)
-		}
-		if strings.Count(s, "…[") != 1 {
-			t.Errorf("%s was cut more than once", k)
-		}
+		assert.GreaterOrEqual(t, len(s), MinKeptBytes, "%s kept too little", k)
+		assert.Equal(t, 1, strings.Count(s, "…["), "%s was cut more than once", k)
 	}
-	if cuts == 0 {
-		t.Error("no value was cut")
-	}
-	if got["log.truncated"] != true {
-		t.Error("log.truncated missing")
-	}
+	assert.NotZero(t, cuts, "no value was cut")
+	assert.Equal(t, true, got["log.truncated"])
 }
 
 func TestTruncateKeepsUTF8Boundaries(t *testing.T) {
 	log, buf := capture(t)
 	s := strings.Repeat("é", 40000)
 	log.Info("utf8", "s", s)
-	raw := buf.Bytes()
-	if !utf8.Valid(raw) {
-		t.Fatal("line is not valid UTF-8")
-	}
-	got := one(t, buf)
-	head, tail, n := cutParts(t, got["s"])
-	if !utf8.ValidString(head) || !utf8.ValidString(tail) || n%2 != 0 {
-		t.Errorf("cut fell inside a character: head %d, tail %d, n %d", len(head), len(tail), n)
-	}
+	require.True(t, utf8.Valid(buf.Bytes()), "line is not valid UTF-8")
+	head, tail, n := cutParts(t, one(t, buf)["s"])
+	assert.True(t, utf8.ValidString(head), "cut fell inside a character")
+	assert.True(t, utf8.ValidString(tail), "cut fell inside a character")
+	assert.Equal(t, 0, n%2, "cut fell inside a character: n %d", n)
 }
 
 func TestLineThatCannotFitIsWrittenAsIs(t *testing.T) {
@@ -122,16 +94,10 @@ func TestLineThatCannotFitIsWrittenAsIs(t *testing.T) {
 		attrs = append(attrs, slog.String("key_"+strings.Repeat("x", 10)+"_"+string(rune('a'+i%26))+string(rune('a'+i/26)), strings.Repeat("v", 200)))
 	}
 	log.LogAttrs(context.Background(), slog.LevelInfo, "wide", attrs...)
-	if buf.Len() <= MaxLineBytes {
-		t.Fatalf("test needs a line over the limit, got %d", buf.Len())
-	}
+	require.Greater(t, buf.Len(), MaxLineBytes, "test needs a line over the limit")
 	got := one(t, buf)
-	if _, ok := got["log.truncated"]; ok {
-		t.Error("nothing was cut, so log.truncated must be absent")
-	}
-	if len(got) != 400+8 {
-		t.Errorf("keys were removed: %d", len(got))
-	}
+	assert.NotContains(t, got, "log.truncated", "nothing was cut")
+	assert.Len(t, got, 400+8, "keys were removed")
 }
 
 func TestTruncateSentinelDigitsCountAgainstTheLimit(t *testing.T) {
@@ -140,13 +106,8 @@ func TestTruncateSentinelDigitsCountAgainstTheLimit(t *testing.T) {
 	for _, extra := range []int{1, 9, 10, 99, 100, 999, 1000, 9979, 9980, 9981, 9999, 10000, 99979, 99980, 99999, 100000} {
 		log, buf := capture(t)
 		log.Info("edge", "pad", strings.Repeat("p", MaxLineBytes+extra))
-		if buf.Len() > MaxLineBytes {
-			t.Errorf("extra %d: line is %d bytes", extra, buf.Len())
-		}
-		got := one(t, buf)
-		head, tail, n := cutParts(t, got["pad"])
-		if n != MaxLineBytes+extra-len(head)-len(tail) {
-			t.Errorf("extra %d: N = %d, want %d", extra, n, MaxLineBytes+extra-len(head)-len(tail))
-		}
+		assert.LessOrEqual(t, buf.Len(), MaxLineBytes, "extra %d", extra)
+		head, tail, n := cutParts(t, one(t, buf)["pad"])
+		assert.Equal(t, MaxLineBytes+extra-len(head)-len(tail), n, "extra %d", extra)
 	}
 }

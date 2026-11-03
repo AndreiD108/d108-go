@@ -3,12 +3,13 @@ package work
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -28,13 +29,9 @@ func TestHTTPRequestHandledOK(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusAccepted {
-		t.Errorf("status %d", rec.Code)
-	}
+	assert.Equal(t, http.StatusAccepted, rec.Code)
 	all := lines(t, buf)
-	if len(all) != 2 {
-		t.Fatalf("got %d lines: %s", len(all), buf.String())
-	}
+	require.Len(t, all, 2, buf.String())
 	want(t, all[0], "body", "searching")
 	want(t, all[0], "caller.id", "session-7")
 	run := all[1]
@@ -46,9 +43,7 @@ func TestHTTPRequestHandledOK(t *testing.T) {
 	want(t, run, "outcome", "ok")
 	want(t, run, "caller.id", "session-7")
 	want(t, run, "hits", "3")
-	if _, ok := run["duration_ms"].(json.Number); !ok {
-		t.Errorf("duration_ms = %v", run["duration_ms"])
-	}
+	assert.IsType(t, json.Number(""), run["duration_ms"], "duration_ms")
 	absent(t, run, "exception.type", "error.type", "trace_id")
 }
 
@@ -60,9 +55,7 @@ func TestHTTPPanicIs500AndError(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/do", nil))
 
-	if rec.Code != http.StatusInternalServerError {
-		t.Errorf("status %d", rec.Code)
-	}
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
 	run := lastLine(t, buf)
 	want(t, run, "severity_text", "ERROR")
 	want(t, run, "http.response.status_code", "500")
@@ -70,24 +63,21 @@ func TestHTTPPanicIs500AndError(t *testing.T) {
 	want(t, run, "error.type", "internal")
 	want(t, run, "exception.type", "work.PanicError")
 	absent(t, run, "http.route")
-	if msg, _ := run["exception.message"].(string); !strings.HasPrefix(msg, "panic: boom") {
-		t.Errorf("exception.message = %q", msg)
-	}
-	if st, _ := run["exception.stacktrace"].(string); !strings.Contains(st, "http_test.go") {
-		t.Errorf("exception.stacktrace lacks the panic site: %.200s", st)
-	}
+	msg, _ := run["exception.message"].(string)
+	assert.True(t, strings.HasPrefix(msg, "panic: boom"), "exception.message = %q", msg)
+	st, _ := run["exception.stacktrace"].(string)
+	assert.Contains(t, st, "http_test.go", "exception.stacktrace lacks the panic site")
 }
 
 // expectAbort runs h and returns after it panicked with http.ErrAbortHandler.
 func expectAbort(t *testing.T, h http.Handler, rec *httptest.ResponseRecorder, req *http.Request) {
 	t.Helper()
 	defer func() {
-		if v, _ := recover().(error); !errors.Is(v, http.ErrAbortHandler) {
-			t.Errorf("recovered %v, want http.ErrAbortHandler", v)
-		}
+		v, _ := recover().(error)
+		assert.ErrorIs(t, v, http.ErrAbortHandler, "recovered")
 	}()
 	h.ServeHTTP(rec, req)
-	t.Error("the handler returned without aborting")
+	assert.Fail(t, "the handler returned without aborting")
 }
 
 func TestHTTPPanicAfterWriteLogsThenAborts(t *testing.T) {
@@ -99,9 +89,7 @@ func TestHTTPPanicAfterWriteLogsThenAborts(t *testing.T) {
 	}))
 	rec := httptest.NewRecorder()
 	expectAbort(t, h, rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if rec.Code != http.StatusOK {
-		t.Errorf("status %d", rec.Code)
-	}
+	assert.Equal(t, http.StatusOK, rec.Code)
 	run := lastLine(t, buf)
 	want(t, run, "http.response.status_code", "200")
 	want(t, run, "outcome", "error")
@@ -121,9 +109,7 @@ func TestHTTPAbortHandlerIsLoggedThenPropagates(t *testing.T) {
 	want(t, run, "severity_text", "WARN")
 	want(t, run, "outcome", "cancelled")
 	absent(t, run, "exception.type")
-	if spans := exp.GetSpans(); len(spans) != 1 {
-		t.Errorf("got %d ended spans, want 1", len(spans))
-	}
+	assert.Len(t, exp.GetSpans(), 1, "ended spans")
 }
 
 func TestHTTPInformationalStatusIsNotFinal(t *testing.T) {
@@ -158,9 +144,9 @@ func TestHTTPRouteFromSetRouteThroughClone(t *testing.T) {
 	})))
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/items/9", nil))
 	want(t, lastLine(t, buf), "http.route", "/items/{id}")
-	if name := exp.GetSpans()[0].Name; name != "GET /items/{id}" {
-		t.Errorf("span name %q", name)
-	}
+	spans := exp.GetSpans()
+	require.NotEmpty(t, spans)
+	assert.Equal(t, "GET /items/{id}", spans[0].Name, "span name")
 	SetRoute(context.Background(), "/ignored")
 }
 
@@ -226,13 +212,11 @@ func TestHTTPContinuesTraceparentHeader(t *testing.T) {
 		want(t, l, "span_id", inside.SpanID().String())
 	}
 	spans := exp.GetSpans()
-	if len(spans) != 1 {
-		t.Fatalf("got %d spans", len(spans))
-	}
+	require.Len(t, spans, 1)
 	sp := spans[0]
-	if sp.Name != "GET" || sp.SpanKind != trace.SpanKindServer || sp.Parent.SpanID().String() != "b7ad6b7169203331" {
-		t.Errorf("span %q %v parent %v", sp.Name, sp.SpanKind, sp.Parent)
-	}
+	assert.Equal(t, "GET", sp.Name)
+	assert.Equal(t, trace.SpanKindServer, sp.SpanKind)
+	assert.Equal(t, "b7ad6b7169203331", sp.Parent.SpanID().String(), "parent")
 }
 
 func TestHTTPSpanNameAndAttributes(t *testing.T) {
@@ -244,18 +228,16 @@ func TestHTTPSpanNameAndAttributes(t *testing.T) {
 	req.Header.Set(CallerIDHeader, "c1")
 	HTTP(log)(mux).ServeHTTP(httptest.NewRecorder(), req)
 
-	sp := exp.GetSpans()[0]
-	if sp.Name != "POST /items/{id}" {
-		t.Errorf("name %q", sp.Name)
-	}
+	spans := exp.GetSpans()
+	require.NotEmpty(t, spans)
+	sp := spans[0]
+	assert.Equal(t, "POST /items/{id}", sp.Name)
 	attrs := map[string]string{}
 	for _, kv := range sp.Attributes {
 		attrs[string(kv.Key)] = kv.Value.String()
 	}
 	for k, v := range map[string]string{"http.request.method": "POST", "http.route": "/items/{id}", "http.response.status_code": "201", "outcome": "ok", "caller.id": "c1"} {
-		if attrs[k] != v {
-			t.Errorf("%s = %q, want %q", k, attrs[k], v)
-		}
+		assert.Equal(t, v, attrs[k], k)
 	}
 }
 
@@ -263,19 +245,14 @@ func TestResponseWriterKeepsFlusher(t *testing.T) {
 	log, _ := newLog(t)
 	flushed := false
 	h := HTTP(log)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if _, ok := w.(http.Flusher); !ok {
-			t.Error("not a Flusher")
-		}
-		if err := http.NewResponseController(w).Flush(); err != nil {
-			t.Error(err)
-		}
+		assert.Implements(t, (*http.Flusher)(nil), w)
+		assert.NoError(t, http.NewResponseController(w).Flush())
 		flushed = true
 	}))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if !flushed || !rec.Flushed {
-		t.Error("flush did not reach the recorder")
-	}
+	assert.True(t, flushed, "the handler did not flush")
+	assert.True(t, rec.Flushed, "flush did not reach the recorder")
 }
 
 func TestRouteOf(t *testing.T) {
@@ -286,8 +263,6 @@ func TestRouteOf(t *testing.T) {
 		"example.com/x":          "example.com/x",
 		"DELETE example.com/x/y": "example.com/x/y",
 	} {
-		if got := routeOf(in); got != out {
-			t.Errorf("routeOf(%q) = %q, want %q", in, got, out)
-		}
+		assert.Equal(t, out, routeOf(in), "routeOf(%q)", in)
 	}
 }

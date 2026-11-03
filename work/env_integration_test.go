@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -56,9 +58,7 @@ func TestEnvRoundTripThroughChildProcess(t *testing.T) {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("child: %v\n%s\n%s", err, out, stderr.String())
-	}
+	require.NoError(t, err, "child:\n%s\n%s", out, stderr.String())
 	var line map[string]any
 	for _, raw := range strings.Split(string(out), "\n") {
 		if strings.HasPrefix(raw, `{"timestamp"`) {
@@ -67,13 +67,9 @@ func TestEnvRoundTripThroughChildProcess(t *testing.T) {
 			line = lastLine(t, &buf)
 		}
 	}
-	if line == nil {
-		t.Fatalf("no line in child output:\n%s", out)
-	}
+	require.NotNil(t, line, "no line in child output:\n%s", out)
 	want(t, line, "event_name", "command.run")
 	want(t, line, "command", "child")
 	want(t, line, "trace_id", parentSC.TraceID().String())
-	if line["span_id"] == parentSC.SpanID().String() {
-		t.Errorf("child span_id equals the parent's %s", parentSC.SpanID())
-	}
+	assert.NotEqual(t, parentSC.SpanID().String(), line["span_id"], "child span_id equals the parent's")
 }

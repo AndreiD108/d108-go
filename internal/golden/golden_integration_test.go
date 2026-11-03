@@ -3,9 +3,11 @@
 package golden
 
 import (
-	"bytes"
 	"os"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/d108-go/contracttest"
 	"github.com/AndreiD108/d108-go/internal/itest"
@@ -24,9 +26,7 @@ func TestCorpusPassesLogcheck(t *testing.T) {
 			lines = append(lines, line)
 		}
 	}
-	if len(lines) != 15 {
-		t.Fatalf("%d lines, want the 15 cases that write one", len(lines))
-	}
+	require.Len(t, lines, 15, "want the 15 cases that write one")
 	contracttest.Check(t, lines)
 }
 
@@ -43,11 +43,7 @@ func TestCopiesMatchContract(t *testing.T) {
 			t.Skipf("contract repo ../d108 not found: %v", err)
 		}
 		copy, err := os.ReadFile(pair[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(source, copy) {
-			t.Errorf("%s differs from %s; run make sync-contract", pair[0], pair[1])
-		}
+		require.NoError(t, err)
+		assert.Equal(t, string(source), string(copy), "%s differs from %s; run make sync-contract", pair[0], pair[1])
 	}
 }

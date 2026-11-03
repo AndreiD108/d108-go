@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/d108-go/cli"
 	"github.com/AndreiD108/d108-go/cli/clitest"
@@ -132,13 +134,9 @@ func tree(t *testing.T) *cobra.Command {
 func envelope(t *testing.T, stderr string) map[string]any {
 	t.Helper()
 	var env map[string]any
-	if err := json.Unmarshal([]byte(stderr), &env); err != nil {
-		t.Fatalf("stderr is not one JSON envelope: %v: %q", err, stderr)
-	}
+	require.NoError(t, json.Unmarshal([]byte(stderr), &env), "stderr is not one JSON envelope: %q", stderr)
 	for _, key := range []string{"class", "message", "next_step"} {
-		if _, ok := env[key].(string); !ok {
-			t.Errorf("envelope lacks %s: %v", key, env)
-		}
+		assert.IsType(t, "", env[key], "envelope lacks %s: %v", key, env)
 	}
 	return env
 }
@@ -149,105 +147,90 @@ func commandRun(t *testing.T) map[string]any {
 	var found map[string]any
 	for _, line := range clitest.Lines(t) {
 		if line["event_name"] == "command.run" {
-			if found != nil {
-				t.Fatalf("two command.run lines: %v and %v", found, line)
-			}
+			require.Nil(t, found, "two command.run lines: %v and %v", found, line)
 			found = line
 		}
 	}
-	if found == nil {
-		t.Fatalf("no command.run line in %v", clitest.Lines(t))
-	}
+	require.NotNil(t, found, "no command.run line in %v", clitest.Lines(t))
 	return found
+}
+
+// assertFields checks each key of want against the decoded line or envelope got.
+func assertFields(t *testing.T, want, got map[string]any) {
+	t.Helper()
+	for k, v := range want {
+		assert.Equal(t, v, got[k], k)
+	}
+}
+
+// assertStdout compares stdout byte for byte: the result's key order and its one newline
+// are part of the output.
+func assertStdout(t *testing.T, want, stdout string) {
+	t.Helper()
+	assert.Equal(t, want, stdout, "stdout")
 }
 
 func TestDefaultFormatIsTheFirstDeclared(t *testing.T) {
 	exit, stdout, stderr := clitest.Run(t, tree(t), "", "messages", "search", "deploy")
-	if exit != 0 || stderr != "" {
-		t.Fatalf("exit %d, stderr %q", exit, stderr)
-	}
+	require.Equal(t, 0, exit, "stderr %q", stderr)
+	require.Empty(t, stderr)
 	var result struct {
 		Hits  []hit `json:"hits"`
 		Count int   `json:"count"`
 	}
-	if err := json.Unmarshal([]byte(stdout), &result); err != nil || result.Count != 2 {
-		t.Fatalf("stdout %q: %v", stdout, err)
-	}
-	if strings.Count(stdout, "\n") != 1 {
-		t.Errorf("json is one line: %q", stdout)
-	}
-	line := commandRun(t)
-	if line["command"] != "messages search" || line["exit_code"] != float64(0) || line["outcome"] != "ok" || line["args.flags"] != "" {
-		t.Errorf("command.run: %v", line)
-	}
+	require.NoError(t, json.Unmarshal([]byte(stdout), &result), "stdout %q", stdout)
+	require.Equal(t, 2, result.Count, "stdout %q", stdout)
+	assert.Equal(t, 1, strings.Count(stdout, "\n"), "json is one line: %q", stdout)
+	assertFields(t, map[string]any{
+		"command": "messages search", "exit_code": float64(0), "outcome": "ok", "args.flags": "",
+	}, commandRun(t))
 }
 
 func TestUndeclaredLeafIsJSONOnly(t *testing.T) {
 	exit, stdout, _ := clitest.Run(t, tree(t), "", "plain")
-	if exit != 0 || stdout != `{"format":"json"}`+"\n" {
-		t.Fatalf("exit %d, stdout %q", exit, stdout)
-	}
+	require.Equal(t, 0, exit)
+	assertStdout(t, `{"format":"json"}`+"\n", stdout)
 	exit, stdout, stderr := clitest.Run(t, tree(t), "", "plain", "--format", "text")
-	if exit != 2 || stdout != "" {
-		t.Fatalf("exit %d, stdout %q", exit, stdout)
-	}
+	require.Equal(t, 2, exit)
+	require.Empty(t, stdout)
 	env := envelope(t, stderr)
-	if env["class"] != "usage" {
-		t.Errorf("class %v", env["class"])
-	}
+	assert.Equal(t, "usage", env["class"])
 	details := env["details"].(map[string]any)
-	if formats, _ := details["formats"].([]any); len(formats) != 1 || formats[0] != "json" {
-		t.Errorf("details.formats %v", details["formats"])
-	}
+	assert.Equal(t, []any{"json"}, details["formats"], "details.formats")
 }
 
 func TestFormatSelected(t *testing.T) {
 	exit, stdout, _ := clitest.Run(t, tree(t), "", "messages", "search", "--format", "jsonl", "--force", "deploy")
-	if exit != 0 {
-		t.Fatal(exit)
-	}
+	require.Equal(t, 0, exit)
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
-	if len(lines) != 2 || !strings.HasPrefix(lines[0], `{"channel":"general"`) {
-		t.Errorf("jsonl: %q", stdout)
-	}
-	line := commandRun(t)
-	if line["args.flags"] != "--force --format" {
-		t.Errorf("args.flags %v", line["args.flags"])
-	}
+	require.Len(t, lines, 2, "jsonl: %q", stdout)
+	assert.True(t, strings.HasPrefix(lines[0], `{"channel":"general"`), "jsonl: %q", stdout)
+	assert.Equal(t, "--force --format", commandRun(t)["args.flags"])
 
 	exit, stdout, _ = clitest.Run(t, tree(t), "", "messages", "search", "deploy", "--format=text")
-	if exit != 0 || !strings.HasPrefix(stdout, "general  deploy one\n") {
-		t.Errorf("text: exit %d, %q", exit, stdout)
-	}
+	assert.Equal(t, 0, exit, "text")
+	assert.True(t, strings.HasPrefix(stdout, "general  deploy one\n"), "text: %q", stdout)
 }
 
 func TestFormatRefused(t *testing.T) {
 	exit, stdout, stderr := clitest.Run(t, tree(t), "", "messages", "search", "--format", "xml", "deploy")
-	if exit != 2 || stdout != "" {
-		t.Fatalf("exit %d, stdout %q", exit, stdout)
-	}
+	require.Equal(t, 2, exit)
+	require.Empty(t, stdout)
 	env := envelope(t, stderr)
-	if env["class"] != "usage" || !strings.Contains(env["next_step"].(string), "json (default), jsonl, text") {
-		t.Errorf("envelope %v", env)
-	}
-	line := commandRun(t)
-	if line["outcome"] != "error" || line["error.type"] != "usage" || line["exit_code"] != float64(2) {
-		t.Errorf("command.run %v", line)
-	}
+	assert.Equal(t, "usage", env["class"])
+	assert.Contains(t, env["next_step"], "json (default), jsonl, text")
+	assertFields(t, map[string]any{"outcome": "error", "error.type": "usage", "exit_code": float64(2)}, commandRun(t))
 	exit, stdout, stderr = clitest.Run(t, tree(t), "", "messages", "search", "--format=", "deploy")
-	if exit != 2 || stdout != "" || envelope(t, stderr)["class"] != "usage" {
-		t.Errorf("empty --format: exit %d, stdout %q, stderr %q", exit, stdout, stderr)
-	}
+	assert.Equal(t, 2, exit, "empty --format")
+	assert.Empty(t, stdout, "empty --format")
+	assert.Equal(t, "usage", envelope(t, stderr)["class"], "empty --format")
 }
 
 func TestJSONTwiceIsInternal(t *testing.T) {
 	exit, stdout, stderr := clitest.Run(t, tree(t), "", "twice")
-	if exit != 1 || stdout != `{"n":1}`+"\n" {
-		t.Fatalf("exit %d, stdout %q", exit, stdout)
-	}
-	if envelope(t, stderr)["class"] != "internal" {
-		t.Error(stderr)
-	}
+	require.Equal(t, 1, exit)
+	assertStdout(t, `{"n":1}`+"\n", stdout)
+	assert.Equal(t, "internal", envelope(t, stderr)["class"])
 }
 
 func TestEnvelopePerClass(t *testing.T) {
@@ -257,20 +240,12 @@ func TestEnvelopePerClass(t *testing.T) {
 	} {
 		t.Run(string(class), func(t *testing.T) {
 			exit, stdout, stderr := clitest.Run(t, tree(t), "", "fail", string(class))
-			if exit != failure.Code(class) || stdout != "" {
-				t.Fatalf("exit %d, stdout %q", exit, stdout)
-			}
+			require.Equal(t, failure.Code(class), exit)
+			require.Empty(t, stdout)
 			env := envelope(t, stderr)
-			if env["class"] != string(class) || env["message"] != "it failed" || env["next_step"] != "try again" {
-				t.Errorf("envelope %v", env)
-			}
-			if env["details"].(map[string]any)["code"] != float64(42) {
-				t.Errorf("details %v", env["details"])
-			}
-			line := commandRun(t)
-			if line["exit_code"] != float64(failure.Code(class)) || line["error.type"] != string(class) {
-				t.Errorf("command.run %v", line)
-			}
+			assertFields(t, map[string]any{"class": string(class), "message": "it failed", "next_step": "try again"}, env)
+			assert.EqualValues(t, 42, env["details"].(map[string]any)["code"], "details.code")
+			assertFields(t, map[string]any{"exit_code": float64(failure.Code(class)), "error.type": string(class)}, commandRun(t))
 		})
 	}
 }
@@ -278,44 +253,32 @@ func TestEnvelopePerClass(t *testing.T) {
 func TestUnclassedErrorIsInternal(t *testing.T) {
 	exit, _, stderr := clitest.Run(t, tree(t), "", "plainerr")
 	env := envelope(t, stderr)
-	if exit != 1 || env["class"] != "internal" || env["details"].(map[string]any)["cause"] != "disk on fire" {
-		t.Errorf("exit %d, %v", exit, env)
-	}
-	line := commandRun(t)
-	if line["exception.message"] != "disk on fire" {
-		t.Errorf("command.run %v", line)
-	}
+	assert.Equal(t, 1, exit)
+	assert.Equal(t, "internal", env["class"])
+	assert.Equal(t, "disk on fire", env["details"].(map[string]any)["cause"])
+	assert.Equal(t, "disk on fire", commandRun(t)["exception.message"])
 }
 
 func TestPanicIsInternal(t *testing.T) {
 	exit, stdout, stderr := clitest.Run(t, tree(t), "", "boom")
-	if exit != 1 || stdout != "" {
-		t.Fatalf("exit %d, stdout %q", exit, stdout)
-	}
+	require.Equal(t, 1, exit)
+	require.Empty(t, stdout)
 	env := envelope(t, stderr)
-	if env["class"] != "internal" || !strings.Contains(env["details"].(map[string]any)["cause"].(string), "boom value") {
-		t.Errorf("envelope %v", env)
-	}
+	assert.Equal(t, "internal", env["class"])
+	assert.Contains(t, env["details"].(map[string]any)["cause"], "boom value")
 	line := commandRun(t)
-	if line["outcome"] != "error" || line["exit_code"] != float64(1) {
-		t.Errorf("command.run %v", line)
-	}
-	if st, _ := line["exception.stacktrace"].(string); !strings.Contains(st, "cli_test.go") {
-		t.Errorf("stacktrace %q", st)
-	}
+	assertFields(t, map[string]any{"outcome": "error", "exit_code": float64(1)}, line)
+	assert.Contains(t, line["exception.stacktrace"], "cli_test.go")
 }
 
 func TestCancelledIs130(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	exit, stdout, stderr := clitest.RunContext(ctx, t, tree(t), "", "wait")
-	if exit != 130 || stdout != "" || envelope(t, stderr)["class"] != "cancelled" {
-		t.Fatalf("exit %d, stdout %q, stderr %q", exit, stdout, stderr)
-	}
-	line := commandRun(t)
-	if line["outcome"] != "cancelled" || line["exit_code"] != float64(130) || line["severity_text"] != "WARN" {
-		t.Errorf("command.run %v", line)
-	}
+	require.Equal(t, 130, exit, "stderr %q", stderr)
+	require.Empty(t, stdout)
+	require.Equal(t, "cancelled", envelope(t, stderr)["class"])
+	assertFields(t, map[string]any{"outcome": "cancelled", "exit_code": float64(130), "severity_text": "WARN"}, commandRun(t))
 }
 
 func TestCobraUsageErrors(t *testing.T) {
@@ -338,51 +301,35 @@ func TestCobraUsageErrors(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			exit, stdout, stderr := clitest.Run(t, tree(t), "", c.args...)
-			if exit != 2 || stdout != "" {
-				t.Fatalf("exit %d, stdout %q, stderr %q", exit, stdout, stderr)
-			}
+			require.Equal(t, 2, exit, "stderr %q", stderr)
+			require.Empty(t, stdout)
 			env := envelope(t, stderr)
-			if env["class"] != "usage" || !strings.Contains(env["next_step"].(string), "--help") {
-				t.Errorf("envelope %v", env)
-			}
-			if env["details"].(map[string]any)["command"] != c.command {
-				t.Errorf("details.command %v, want %q", env["details"], c.command)
-			}
+			assert.Equal(t, "usage", env["class"])
+			assert.Contains(t, env["next_step"], "--help")
+			assert.Equal(t, c.command, env["details"].(map[string]any)["command"], "details.command")
 			if !c.run {
-				if len(clitest.Lines(t)) != 0 {
-					t.Errorf("lines for a root-level usage error: %v", clitest.Lines(t))
-				}
+				assert.Empty(t, clitest.Lines(t), "lines for a root-level usage error")
 				return
 			}
-			line := commandRun(t)
-			if line["command"] != c.command || line["error.type"] != "usage" || line["exit_code"] != float64(2) {
-				t.Errorf("command.run %v", line)
-			}
+			assertFields(t, map[string]any{"command": c.command, "error.type": "usage", "exit_code": float64(2)}, commandRun(t))
 		})
 	}
 }
 
 func TestHookMaySetARequiredFlag(t *testing.T) {
 	exit, stdout, stderr := clitest.Run(t, tree(t), "", "filled")
-	if exit != 0 || stdout != `{"id":"from-hook"}`+"\n" {
-		t.Errorf("exit %d, stdout %q, stderr %q", exit, stdout, stderr)
-	}
-	if line := commandRun(t); line["args.flags"] != "--id" {
-		t.Errorf("command.run %v", line)
-	}
+	assert.Equal(t, 0, exit, "stderr %q", stderr)
+	assertStdout(t, `{"id":"from-hook"}`+"\n", stdout)
+	assert.Equal(t, "--id", commandRun(t)["args.flags"])
 }
 
 func TestHookErrorsKeepTheirClass(t *testing.T) {
 	for arg, want := range map[string]failure.Class{"cancel": failure.Cancelled, "classed": failure.Auth, "plain": failure.Internal} {
 		t.Run(arg, func(t *testing.T) {
 			exit, _, stderr := clitest.Run(t, tree(t), "", "hook", arg)
-			env := envelope(t, stderr)
-			if exit != failure.Code(want) || env["class"] != string(want) {
-				t.Errorf("exit %d, envelope %v", exit, env)
-			}
-			if line := commandRun(t); line["error.type"] != string(want) || line["command"] != "hook" {
-				t.Errorf("command.run %v", line)
-			}
+			assert.Equal(t, failure.Code(want), exit)
+			assert.Equal(t, string(want), envelope(t, stderr)["class"])
+			assertFields(t, map[string]any{"error.type": string(want), "command": "hook"}, commandRun(t))
 		})
 	}
 }
@@ -391,82 +338,58 @@ func TestIncompleteListsCommands(t *testing.T) {
 	_, _, stderr := clitest.Run(t, tree(t), "", "messages")
 	details := envelope(t, stderr)["details"].(map[string]any)
 	commands, _ := details["commands"].(map[string]any)
-	if commands["search"] != "Search messages" {
-		t.Errorf("details.commands %v", details)
-	}
+	assert.Equal(t, "Search messages", commands["search"], "details.commands")
 	_, _, stderr = clitest.Run(t, tree(t), "")
 	commands, _ = envelope(t, stderr)["details"].(map[string]any)["commands"].(map[string]any)
-	if _, ok := commands["doctor"]; !ok || len(commands) < 5 {
-		t.Errorf("root commands %v", commands)
-	}
+	assert.Contains(t, commands, "doctor")
+	assert.GreaterOrEqual(t, len(commands), 5, "root commands %v", commands)
 }
 
 func TestHelpGoesToStderr(t *testing.T) {
 	exit, stdout, stderr := clitest.Run(t, tree(t), "", "messages", "search", "--help")
-	if exit != 0 || stdout != "" {
-		t.Fatalf("exit %d, stdout %q", exit, stdout)
-	}
+	require.Equal(t, 0, exit)
+	require.Empty(t, stdout)
 	for _, want := range []string{"Formats:\n  json (default), jsonl, text", "--force", "--format string"} {
-		if !strings.Contains(stderr, want) {
-			t.Errorf("help lacks %q:\n%s", want, stderr)
-		}
+		assert.Contains(t, stderr, want)
 	}
-	if len(clitest.Lines(t)) != 0 {
-		t.Errorf("help wrote lines: %v", clitest.Lines(t))
-	}
+	assert.Empty(t, clitest.Lines(t), "help wrote lines")
 	exit, stdout, stderr = clitest.Run(t, tree(t), "", "help", "messages")
-	if exit != 0 || stdout != "" || !strings.Contains(stderr, "search") {
-		t.Errorf("help command: exit %d, stdout %q, stderr %q", exit, stdout, stderr)
-	}
+	assert.Equal(t, 0, exit, "help command")
+	assert.Empty(t, stdout, "help command")
+	assert.Contains(t, stderr, "search", "help command")
 	exit, _, stderr = clitest.Run(t, tree(t), "", "--help")
-	if exit != 0 || !strings.Contains(stderr, "A sample tool") || strings.Contains(stderr, "completion") {
-		t.Errorf("root help: exit %d, %q", exit, stderr)
-	}
+	assert.Equal(t, 0, exit, "root help")
+	assert.Contains(t, stderr, "A sample tool", "root help")
+	assert.NotContains(t, stderr, "completion", "root help")
 }
 
 func TestDoctor(t *testing.T) {
 	exit, stdout, stderr := clitest.Run(t, tree(t), "", "doctor")
-	if exit != 0 || stderr != "" {
-		t.Fatalf("exit %d, stderr %q", exit, stderr)
-	}
+	require.Equal(t, 0, exit, "stderr %q", stderr)
+	require.Empty(t, stderr)
 	for _, want := range []string{"program\n", "  name         tool", "logging\n", "  output  ", "  level   ", "telemetry\n", "  agent  ", "  tracing  "} {
-		if !strings.Contains(stdout, want) {
-			t.Errorf("doctor text lacks %q:\n%s", want, stdout)
-		}
+		assert.Contains(t, stdout, want, "doctor text")
 	}
-	if line := commandRun(t); line["command"] != "doctor" {
-		t.Errorf("command.run %v", line)
-	}
+	assert.Equal(t, "doctor", commandRun(t)["command"])
 }
 
 func TestDoctorJSON(t *testing.T) {
 	exit, stdout, _ := clitest.Run(t, tree(t), "", "doctor", "--format", "json")
+	require.Equal(t, 0, exit, "stdout %q", stdout)
 	var report map[string]map[string]map[string]any
-	if err := json.Unmarshal([]byte(stdout), &report); err != nil || exit != 0 {
-		t.Fatalf("doctor json: %v, exit %d, %q", err, exit, stdout)
-	}
-	if report["program"]["instance_id"]["value"] != "01ARZ3NDEKTSV4RRFFQ69G5FAV" || report["logging"]["level"]["source"] == "" {
-		t.Errorf("report %v", report)
-	}
-	if !strings.HasPrefix(stdout, `{"program":{"name":`) {
-		t.Errorf("sections out of order: %q", stdout)
-	}
+	require.NoError(t, json.Unmarshal([]byte(stdout), &report), "doctor json: %q", stdout)
+	assert.Equal(t, "01ARZ3NDEKTSV4RRFFQ69G5FAV", report["program"]["instance_id"]["value"])
+	assert.NotEmpty(t, report["logging"]["level"]["source"])
+	assert.True(t, strings.HasPrefix(stdout, `{"program":{"name":`), "sections out of order: %q", stdout)
 }
 
 func TestTreeRunsOnce(t *testing.T) {
 	root := tree(t)
 	clitest.Run(t, root, "", "plain")
-	defer func() {
-		if recover() == nil {
-			t.Error("second run on the same tree did not panic")
-		}
-	}()
-	clitest.Run(t, root, "", "plain")
+	assert.Panics(t, func() { clitest.Run(t, root, "", "plain") }, "second run on the same tree")
 }
 
 func TestStdinReachesTheRunner(t *testing.T) {
 	_, stdout, _ := clitest.Run(t, tree(t), "hello", "stdin")
-	if stdout != "hello\n" {
-		t.Errorf("stdout %q", stdout)
-	}
+	assert.Equal(t, "hello\n", stdout)
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"go.opentelemetry.io/otel"
 
 	"github.com/AndreiD108/d108-go/identity"
@@ -20,28 +21,21 @@ func TestResourceCarriesTheIdentity(t *testing.T) {
 		got[string(kv.Key)] = kv.Value.String()
 	}
 	for k, v := range map[string]string{
-		"service.name":        "restest",
-		"service.version":     id.Version,
-		"service.instance.id": id.InstanceID,
+		"service.name":           "restest",
+		"service.version":        id.Version,
+		"service.instance.id":    id.InstanceID,
+		"telemetry.sdk.language": "go",
 	} {
-		if got[k] != v {
-			t.Errorf("%s = %q, want %q", k, got[k], v)
-		}
+		assert.Equal(t, v, got[k], k)
 	}
-	if got["process.pid"] == "" || got["telemetry.sdk.language"] != "go" {
-		t.Errorf("pid %q sdk %q", got["process.pid"], got["telemetry.sdk.language"])
-	}
+	assert.NotEmpty(t, got["process.pid"])
 }
 
 func TestEnabledFollowsTheEndpointVariable(t *testing.T) {
 	t.Setenv(EndpointVar, "")
-	if Enabled() {
-		t.Error("enabled with the variable empty")
-	}
+	assert.False(t, Enabled(), "enabled with the variable empty")
 	t.Setenv(EndpointVar, "http://127.0.0.1:4317")
-	if !Enabled() {
-		t.Error("disabled with the variable set")
-	}
+	assert.True(t, Enabled(), "disabled with the variable set")
 }
 
 func TestErrorHandlerWritesWarnLine(t *testing.T) {
@@ -53,7 +47,6 @@ func TestErrorHandlerWritesWarnLine(t *testing.T) {
 	SetErrorHandler(logging.NewContext(context.Background(), log))
 	otel.Handle(errors.New("export failed"))
 	line := buf.String()
-	if !bytes.Contains(buf.Bytes(), []byte(`"severity_text":"WARN"`)) || !bytes.Contains(buf.Bytes(), []byte(`"exception.message":"export failed"`)) {
-		t.Errorf("line: %s", line)
-	}
+	assert.Contains(t, line, `"severity_text":"WARN"`)
+	assert.Contains(t, line, `"exception.message":"export failed"`)
 }

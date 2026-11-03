@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
@@ -23,19 +25,13 @@ func TestSetupOnWithEndpoint(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
 
 	shutdown := Setup(context.Background(), identity.New("metrictest"))
-	if _, ok := otel.GetMeterProvider().(*sdkmetric.MeterProvider); !ok {
-		t.Fatalf("provider is %T", otel.GetMeterProvider())
-	}
+	require.IsType(t, &sdkmetric.MeterProvider{}, otel.GetMeterProvider())
 	counter, err := otel.Meter("t").Int64Counter("hits")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	counter.Add(context.Background(), 1)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	start := time.Now()
 	_ = shutdown(ctx)
-	if time.Since(start) > 3*time.Second {
-		t.Errorf("shutdown took %v", time.Since(start))
-	}
+	assert.LessOrEqual(t, time.Since(start), 3*time.Second, "shutdown time")
 }

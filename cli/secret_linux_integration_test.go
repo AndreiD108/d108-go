@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 
 	"github.com/AndreiD108/d108-go/cli"
@@ -31,17 +33,11 @@ func pty(t *testing.T) (master *os.File, slave *os.File, slaveFd int) {
 		t.Skipf("no /dev/ptmx: %v", err)
 	}
 	t.Cleanup(func() { _ = master.Close() })
-	if err := unix.IoctlSetPointerInt(int(master.Fd()), unix.TIOCSPTLCK, 0); err != nil {
-		t.Fatalf("unlockpt: %v", err)
-	}
+	require.NoError(t, unix.IoctlSetPointerInt(int(master.Fd()), unix.TIOCSPTLCK, 0), "unlockpt")
 	n, err := unix.IoctlGetInt(int(master.Fd()), unix.TIOCGPTN)
-	if err != nil {
-		t.Fatalf("ptsname: %v", err)
-	}
+	require.NoError(t, err, "ptsname")
 	slaveFd, err = unix.Open("/dev/pts/"+strconv.Itoa(n), unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		t.Fatalf("open slave: %v", err)
-	}
+	require.NoError(t, err, "open slave")
 	slave = os.NewFile(uintptr(slaveFd), "stdin")
 	t.Cleanup(func() { _ = slave.Close() })
 	return master, slave, slaveFd
@@ -50,18 +46,14 @@ func pty(t *testing.T) (master *os.File, slave *os.File, slaveFd int) {
 func echoOn(t *testing.T, fd int) bool {
 	t.Helper()
 	attrs, err := unix.IoctlGetTermios(fd, unix.TCGETS)
-	if err != nil {
-		t.Fatalf("tcgetattr: %v", err)
-	}
+	require.NoError(t, err, "tcgetattr")
 	return attrs.Lflag&unix.ECHO != 0
 }
 
 func nonblocking(t *testing.T, fd int) bool {
 	t.Helper()
 	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
-	if err != nil {
-		t.Fatalf("fcntl: %v", err)
-	}
+	require.NoError(t, err, "fcntl")
 	return flags&unix.O_NONBLOCK != 0
 }
 
@@ -70,9 +62,7 @@ func waitEchoOff(t *testing.T, fd int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for echoOn(t, fd) {
-		if time.Now().After(deadline) {
-			t.Fatal("echo stayed on: ReadSecret did not reach the read")
-		}
+		require.False(t, time.Now().After(deadline), "echo stayed on: ReadSecret did not reach the read")
 		time.Sleep(time.Millisecond)
 	}
 }
@@ -98,31 +88,22 @@ func runSecret(ctx context.Context, t *testing.T, slave *os.File) <-chan result 
 
 func TestReadSecretOnATerminal(t *testing.T) {
 	master, slave, fd := pty(t)
-	if !echoOn(t, fd) {
-		t.Fatal("a fresh pty has echo on")
-	}
+	require.True(t, echoOn(t, fd), "a fresh pty has echo on")
 	done := runSecret(t.Context(), t, slave)
 	waitEchoOff(t, fd)
-	if !nonblocking(t, fd) {
-		t.Error("stdin is not non-blocking during the read")
-	}
-	if _, err := master.WriteString("hunter2\n"); err != nil {
-		t.Fatal(err)
-	}
+	assert.True(t, nonblocking(t, fd), "stdin is not non-blocking during the read")
+	_, err := master.WriteString("hunter2\n")
+	require.NoError(t, err)
 	select {
 	case r := <-done:
-		if r.err != nil || r.stdout != `{"secret":"hunter2"}`+"\n" || r.stderr != "Key: \n" {
-			t.Errorf("err %v, stdout %q, stderr %q", r.err, r.stdout, r.stderr)
-		}
+		require.NoError(t, r.err)
+		assertStdout(t, `{"secret":"hunter2"}`+"\n", r.stdout)
+		assert.Equal(t, "Key: \n", r.stderr)
 	case <-time.After(5 * time.Second):
-		t.Fatal("ReadSecret did not return after the line")
+		require.FailNow(t, "ReadSecret did not return after the line")
 	}
-	if !echoOn(t, fd) {
-		t.Error("echo is off after ReadSecret")
-	}
-	if nonblocking(t, fd) {
-		t.Error("stdin is non-blocking after ReadSecret")
-	}
+	assert.True(t, echoOn(t, fd), "echo is off after ReadSecret")
+	assert.False(t, nonblocking(t, fd), "stdin is non-blocking after ReadSecret")
 }
 
 func TestReadSecretCancelledRestoresTheTerminal(t *testing.T) {
@@ -133,16 +114,12 @@ func TestReadSecretCancelledRestoresTheTerminal(t *testing.T) {
 	cancel()
 	select {
 	case r := <-done:
-		if !failure.Is(r.err, failure.Cancelled) || r.stdout != "" || !strings.HasPrefix(r.stderr, "Key: \n") {
-			t.Errorf("err %v, stdout %q, stderr %q", r.err, r.stdout, r.stderr)
-		}
+		assert.True(t, failure.Is(r.err, failure.Cancelled), "err %v", r.err)
+		assert.Empty(t, r.stdout)
+		assert.True(t, strings.HasPrefix(r.stderr, "Key: \n"), "stderr %q", r.stderr)
 	case <-time.After(5 * time.Second):
-		t.Fatal("ReadSecret did not return on cancel")
+		require.FailNow(t, "ReadSecret did not return on cancel")
 	}
-	if !echoOn(t, fd) {
-		t.Error("echo is off after the cancel")
-	}
-	if nonblocking(t, fd) {
-		t.Error("stdin is non-blocking after the cancel")
-	}
+	assert.True(t, echoOn(t, fd), "echo is off after the cancel")
+	assert.False(t, nonblocking(t, fd), "stdin is non-blocking after the cancel")
 }

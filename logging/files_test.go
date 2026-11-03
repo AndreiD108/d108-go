@@ -13,6 +13,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // fileLogger returns a logger writing dated files in a temp dir with a settable clock.
@@ -28,12 +31,15 @@ func fileLogger(t *testing.T, now *time.Time, opts ...Option) (*slog.Logger, str
 func readLines(t *testing.T, path string) []map[string]any {
 	t.Helper()
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var buf bytes.Buffer
-	buf.Write(raw)
-	return lines(t, &buf)
+	require.NoError(t, err)
+	return lines(t, bytes.NewBuffer(raw))
+}
+
+func fileSize(t *testing.T, path string) int64 {
+	t.Helper()
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	return info.Size()
 }
 
 func TestDateRolloverAndModes(t *testing.T) {
@@ -44,19 +50,18 @@ func TestDateRolloverAndModes(t *testing.T) {
 	log.Info("after")
 	day1 := readLines(t, filepath.Join(dir, "golden.2026-10-27.jsonl"))
 	day2 := readLines(t, filepath.Join(dir, "golden.2026-10-28.jsonl"))
-	if len(day1) != 1 || day1[0]["body"] != "before" || len(day2) != 1 || day2[0]["body"] != "after" {
-		t.Errorf("rollover: day1 %v, day2 %v", day1, day2)
-	}
-	info, _ := os.Stat(filepath.Join(dir, "golden.2026-10-28.jsonl"))
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("file mode %o", info.Mode().Perm())
-	}
+	require.Len(t, day1, 1, "day 1")
+	require.Len(t, day2, 1, "day 2")
+	assert.Equal(t, "before", day1[0]["body"])
+	assert.Equal(t, "after", day2[0]["body"])
+	info, err := os.Stat(filepath.Join(dir, "golden.2026-10-28.jsonl"))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "file mode")
 	sub := filepath.Join(dir, "sub")
 	New(testID, Output(OutputFile), Dir(sub), Now(func() time.Time { return now })).Info("x")
-	dirInfo, _ := os.Stat(sub)
-	if dirInfo.Mode().Perm() != 0o700 {
-		t.Errorf("dir mode %o", dirInfo.Mode().Perm())
-	}
+	dirInfo, err := os.Stat(sub)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), dirInfo.Mode().Perm(), "dir mode")
 }
 
 func TestSizeCap(t *testing.T) {
@@ -71,46 +76,32 @@ func TestSizeCap(t *testing.T) {
 	for _, l := range ls {
 		if l["event_name"] == "log.capped" {
 			capped++
-			if _, ok := l["size_bytes"]; !ok {
-				t.Error("log.capped without size_bytes")
-			}
+			assert.Contains(t, l, "size_bytes", "log.capped without size_bytes")
 		}
 	}
-	if capped != 1 {
-		t.Fatalf("log.capped written %d times", capped)
-	}
-	last := ls[len(ls)-1]
-	if last["event_name"] != "log.capped" {
-		t.Errorf("after the cap an info line got through: %v", last)
-	}
+	require.Equal(t, 1, capped, "log.capped lines")
+	assert.Equal(t, "log.capped", ls[len(ls)-1]["event_name"], "after the cap an info line got through")
 
 	log.Error("still written")
 	log.LogAttrs(context.Background(), slog.LevelInfo, "", Event("process.stop"))
 	log.Info("not written")
 	ls = readLines(t, path)
-	if n := len(ls); ls[n-2]["body"] != "still written" || ls[n-1]["event_name"] != "process.stop" {
-		t.Errorf("ERROR and process.* must pass after the cap: %v", ls[n-2:])
-	}
+	n := len(ls)
+	assert.Equal(t, "still written", ls[n-2]["body"], "ERROR must pass after the cap")
+	assert.Equal(t, "process.stop", ls[n-1]["event_name"], "process.* must pass after the cap")
 	for i := 0; i < 40; i++ {
 		log.Error("flood", "pad", strings.Repeat("x", 100))
 	}
-	info, _ := os.Stat(path)
-	if info.Size() > 10000+1000+300 {
-		t.Errorf("errors kept going past the further 10 %%: %d bytes", info.Size())
-	}
-	before := info.Size()
+	before := fileSize(t, path)
+	assert.LessOrEqual(t, before, int64(10000+1000+300), "errors kept going past the further 10 %")
 	log.Error("over")
-	info, _ = os.Stat(path)
-	if info.Size() != before {
-		t.Error("a line was written past the further 10 %")
-	}
+	assert.Equal(t, before, fileSize(t, path), "a line was written past the further 10 %")
 
 	now = now.Add(24 * time.Hour)
 	log.Info("new day")
 	next := readLines(t, filepath.Join(dir, "golden.2026-10-28.jsonl"))
-	if len(next) != 1 || next[0]["body"] != "new day" {
-		t.Errorf("the cap must reset on the next day: %v", next)
-	}
+	require.Len(t, next, 1, "the cap must reset on the next day")
+	assert.Equal(t, "new day", next[0]["body"])
 }
 
 func TestDroppedCount(t *testing.T) {
@@ -122,35 +113,24 @@ func TestDroppedCount(t *testing.T) {
 		got = append(b, '\n')
 		return got
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.f.Close(); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
+	require.NoError(t, s.f.Close())
 	s.write([]byte("lost 1\n"), meta{})
 	s.write([]byte("lost 2\n"), meta{})
-	if s.dropped != 2 {
-		t.Fatalf("dropped = %d", s.dropped)
-	}
+	require.Equal(t, 2, s.dropped)
 	now = now.Add(24 * time.Hour)
 	s.write([]byte("{\"body\":\"ok\"}\n"), meta{})
 	raw, _ := os.ReadFile(filepath.Join(dir, "golden.2026-10-28.jsonl"))
-	if !strings.HasPrefix(string(raw), `{"count":2,"event_name":"log.dropped"}`+"\n") || !strings.HasSuffix(string(raw), "\"ok\"}\n") {
-		t.Errorf("want log.dropped count 2 then the line, got %q", raw)
-	}
-	if s.dropped != 0 {
-		t.Errorf("dropped = %d after a successful write", s.dropped)
-	}
+	want := `{"count":2,"event_name":"log.dropped"}` + "\n" + `{"body":"ok"}` + "\n"
+	assert.Equal(t, want, string(raw), "want log.dropped count 2 then the line")
+	assert.Equal(t, 0, s.dropped, "after a successful write")
 }
 
 func TestRetention(t *testing.T) {
 	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
 	dir := t.TempDir()
 	for _, name := range []string{"golden.2026-10-01.jsonl", "golden.2026-10-12.jsonl", "golden.2026-10-13.jsonl", "other.2026-10-01.jsonl", "golden.notes.txt"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("{}\n"), 0o600))
 	}
 	t.Setenv("LOG_LEVEL", "")
 	t.Setenv("GOLDEN_LOG_LEVEL", "")
@@ -160,10 +140,7 @@ func TestRetention(t *testing.T) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	want := "golden.2026-10-13.jsonl golden.2026-10-27.jsonl golden.notes.txt other.2026-10-01.jsonl"
-	if got := strings.Join(names, " "); got != want {
-		t.Errorf("after retention: %s\nwant: %s", got, want)
-	}
+	assert.Equal(t, []string{"golden.2026-10-13.jsonl", "golden.2026-10-27.jsonl", "golden.notes.txt", "other.2026-10-01.jsonl"}, names, "after retention")
 }
 
 func TestConcurrentGoroutines(t *testing.T) {
@@ -201,18 +178,14 @@ func payloadSize(r *rand.Rand) int {
 func fileLines(t *testing.T, path string, want int) [][]byte {
 	t.Helper()
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	var lines [][]byte
 	for _, l := range bytes.SplitAfter(raw, []byte("\n")) {
 		if len(l) > 0 {
 			lines = append(lines, l)
 		}
 	}
-	if len(lines) != want {
-		t.Errorf("%d lines, want %d", len(lines), want)
-	}
+	assert.Len(t, lines, want)
 	return lines
 }
 
@@ -229,20 +202,15 @@ func TestCapHoldsAcrossReopen(t *testing.T) {
 	for i := 0; i < 200; i++ {
 		log.Error("flood", "pad", strings.Repeat("x", 100))
 	}
-	info, _ := os.Stat(path)
-	size := info.Size()
-	if size < 10000 || size > 11000+300 {
-		t.Fatalf("test needs an exhausted file, got %d bytes", size)
-	}
+	size := fileSize(t, path)
+	require.GreaterOrEqual(t, size, int64(10000), "test needs an exhausted file")
+	require.LessOrEqual(t, size, int64(11000+300), "test needs an exhausted file")
 	for i := 0; i < 5; i++ {
 		log = open()
 		log.Error("after restart")
 		log.LogAttrs(context.Background(), slog.LevelInfo, "", Event("process.start"))
 	}
-	info, _ = os.Stat(path)
-	if info.Size() != size {
-		t.Errorf("an exhausted file grew on reopen: %d -> %d", size, info.Size())
-	}
+	assert.Equal(t, size, fileSize(t, path), "an exhausted file grew on reopen")
 }
 
 func TestPartialWriteGetsNewlineAndCount(t *testing.T) {
@@ -251,50 +219,36 @@ func TestPartialWriteGetsNewlineAndCount(t *testing.T) {
 	s, err := openFileSink(dir, "golden", 0, 0, func() time.Time { return now }, func(level slog.Level, event string, attrs ...slog.Attr) []byte {
 		return []byte(`{"event_name":"` + event + `","count":` + strconv.FormatInt(attrs[0].Value.Int64(), 10) + "}\n")
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	path := filepath.Join(dir, "golden.2026-10-27.jsonl")
 	s.raw([]byte(`{"body":"first"}` + "\n"))
 	// Simulate the short write: write a cut line directly, then account for it as raw does.
-	if _, err := s.f.Write([]byte(`{"body":"cu` + "\n")); err != nil {
-		t.Fatal(err)
-	}
+	_, err = s.f.Write([]byte(`{"body":"cu` + "\n"))
+	require.NoError(t, err)
 	s.dropped++
 	s.write([]byte(`{"body":"third"}`+"\n"), meta{})
 	raw, _ := os.ReadFile(path)
 	want := `{"body":"first"}` + "\n" + `{"body":"cu` + "\n" + `{"event_name":"log.dropped","count":1}` + "\n" + `{"body":"third"}` + "\n"
-	if string(raw) != want {
-		t.Errorf("got %q\nwant %q", raw, want)
-	}
+	assert.Equal(t, want, string(raw))
 }
 
 func TestRetentionRunsDaily(t *testing.T) {
 	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
 	dir := t.TempDir()
 	for _, name := range []string{"golden.2026-10-13.jsonl", "other.2026-10-01.jsonl"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("{}\n"), 0o600))
 	}
 	t.Setenv("LOG_LEVEL", "")
 	t.Setenv("GOLDEN_LOG_LEVEL", "")
+	expired := filepath.Join(dir, "golden.2026-10-13.jsonl")
 	log := New(testID, Output(OutputFile), Dir(dir), Now(func() time.Time { return now }), KeepDays(14))
 	log.Info("day 1")
-	if _, err := os.Stat(filepath.Join(dir, "golden.2026-10-13.jsonl")); err != nil {
-		t.Fatal("a file exactly KeepDays old must stay")
-	}
+	require.FileExists(t, expired, "a file exactly KeepDays old must stay")
 	now = now.Add(23 * time.Hour)
 	log.Info("still day 1 sweep")
-	if _, err := os.Stat(filepath.Join(dir, "golden.2026-10-13.jsonl")); err != nil {
-		t.Fatal("the sweep must not run before 24 h")
-	}
+	require.FileExists(t, expired, "the sweep must not run before 24 h")
 	now = now.Add(2 * time.Hour)
 	log.Info("day 2")
-	if _, err := os.Stat(filepath.Join(dir, "golden.2026-10-13.jsonl")); err == nil {
-		t.Error("the daily sweep must remove the expired file")
-	}
-	if _, err := os.Stat(filepath.Join(dir, "other.2026-10-01.jsonl")); err != nil {
-		t.Error("another service's file must stay")
-	}
+	assert.NoFileExists(t, expired, "the daily sweep must remove the expired file")
+	assert.FileExists(t, filepath.Join(dir, "other.2026-10-01.jsonl"), "another service's file must stay")
 }

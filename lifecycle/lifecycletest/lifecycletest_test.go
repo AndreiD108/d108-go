@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/AndreiD108/d108-go/failure"
 	"github.com/AndreiD108/d108-go/lifecycle"
 	"github.com/AndreiD108/d108-go/lifecycle/lifecycletest"
@@ -44,9 +47,7 @@ func decode(t *testing.T, res lifecycletest.Result) []line {
 	var out []line
 	for _, raw := range res.Lines {
 		var l line
-		if err := json.Unmarshal(raw, &l); err != nil {
-			t.Fatalf("bad line %q: %v", raw, err)
-		}
+		require.NoError(t, json.Unmarshal(raw, &l), "bad line %q", raw)
 		out = append(out, l)
 	}
 	return out
@@ -72,16 +73,16 @@ func bodies(lines []line) []string {
 	return out
 }
 
-func equal(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
+// assertFields checks the keys in want against l; JSON numbers compare as float64.
+func assertFields(t *testing.T, l line, want line) {
+	t.Helper()
+	got := line{}
+	for k := range want {
+		if v, ok := l[k]; ok {
+			got[k] = v
 		}
 	}
-	return true
+	assert.Equal(t, want, got, "line %v", l)
 }
 
 func step(ctx context.Context, log *slog.Logger, name string, err error) {
@@ -95,9 +96,7 @@ func runStopOrder(t *testing.T) (lifecycletest.Result, []string) {
 	var mu sync.Mutex
 	var order []string
 	res := lifecycletest.Run(t, func(ctx context.Context, log *slog.Logger) error {
-		if slog.Default() != log {
-			t.Error("slog.Default inside fn is not the run's logger")
-		}
+		assert.Same(t, log, slog.Default(), "slog.Default inside fn is not the run's logger")
 		step(ctx, log, "store", nil)
 		step(ctx, log, "http", nil)
 		lifecycle.Go(ctx, "worker", func(ctx context.Context) error {
@@ -127,26 +126,15 @@ func runStopOrder(t *testing.T) (lifecycletest.Result, []string) {
 func TestStopOrder(t *testing.T) {
 	prev := slog.Default()
 	res, order := runStopOrder(t)
-	if slog.Default() != prev {
-		t.Error("the default logger was not restored")
-	}
-	if res.ExitCode != 0 || res.Reason != lifecycle.ReasonApp || len(res.FailedSteps) != 0 {
-		t.Errorf("exit %d reason %q failed %v", res.ExitCode, res.Reason, res.FailedSteps)
-	}
+	assert.Same(t, prev, slog.Default(), "the default logger was not restored")
+	assert.Equal(t, 0, res.ExitCode)
+	assert.Equal(t, lifecycle.ReasonApp, res.Reason)
+	assert.Empty(t, res.FailedSteps)
 	lines := decode(t, res)
-	if got := events(lines); !equal(got, []string{"process.start", "process.stop"}) {
-		t.Errorf("events %v", got)
-	}
-	if got := bodies(lines); !equal(got, []string{"through the default logger", "worker drained", "step http", "step store"}) {
-		t.Errorf("bodies %v, want the Go drain, then the steps reversed", got)
-	}
-	if !equal(order, []string{"fn-wait", "fn-returned"}) {
-		t.Errorf("order %v, want the steps before fn returned", order)
-	}
-	last := lines[len(lines)-1]
-	if last.str("reason") != "app" || last.str("service.name") != "lifecycletest" {
-		t.Errorf("last line %v", last)
-	}
+	assert.Equal(t, []string{"process.start", "process.stop"}, events(lines))
+	assert.Equal(t, []string{"through the default logger", "worker drained", "step http", "step store"}, bodies(lines), "want the Go drain, then the steps reversed")
+	assert.Equal(t, []string{"fn-wait", "fn-returned"}, order, "want the steps before fn returned")
+	assertFields(t, lines[len(lines)-1], line{"reason": "app", "service.name": "lifecycletest"})
 }
 
 func runRedactFlags(t *testing.T) lifecycletest.Result {
@@ -156,9 +144,7 @@ func runRedactFlags(t *testing.T) lifecycletest.Result {
 }
 
 func TestRedactFlags(t *testing.T) {
-	if got := decode(t, runRedactFlags(t))[0].str("process.command_args"); got != `["app","--pepper=redacted"]` {
-		t.Errorf("process.command_args %s", got)
-	}
+	assert.Equal(t, `["app","--pepper=redacted"]`, decode(t, runRedactFlags(t))[0].str("process.command_args"))
 }
 
 func runFailingStepAndSecond(t *testing.T) (lifecycletest.Result, lifecycletest.Result) {
@@ -177,22 +163,16 @@ func runFailingStepAndSecond(t *testing.T) (lifecycletest.Result, lifecycletest.
 
 func TestFailingStepAndSecondRun(t *testing.T) {
 	res, second := runFailingStepAndSecond(t)
-	if res.ExitCode != failure.Code(failure.NotFound) || res.Reason != lifecycle.ReasonError || !equal(res.FailedSteps, []string{"c", "b"}) {
-		t.Errorf("exit %d reason %q failed %v", res.ExitCode, res.Reason, res.FailedSteps)
-	}
+	assert.Equal(t, failure.Code(failure.NotFound), res.ExitCode)
+	assert.Equal(t, lifecycle.ReasonError, res.Reason)
+	assert.Equal(t, []string{"c", "b"}, res.FailedSteps)
 	lines := decode(t, res)
-	last := lines[len(lines)-1]
-	if last.str("event_name") != "process.stop" || last.str("error.type") != "not_found" || last["stop_errors"] != 2.0 {
-		t.Errorf("last line %v", last)
-	}
+	assertFields(t, lines[len(lines)-1], line{"event_name": "process.stop", "error.type": "not_found", "stop_errors": 2.0})
 
-	res = second
-	if res.ExitCode != 0 || res.Reason != lifecycle.ReasonDone || len(res.FailedSteps) != 0 {
-		t.Errorf("second run: exit %d reason %q failed %v", res.ExitCode, res.Reason, res.FailedSteps)
-	}
-	if got := bodies(decode(t, res)); !equal(got, []string{"step only"}) {
-		t.Errorf("second run bodies %v", got)
-	}
+	assert.Equal(t, 0, second.ExitCode, "second run")
+	assert.Equal(t, lifecycle.ReasonDone, second.Reason, "second run")
+	assert.Empty(t, second.FailedSteps, "second run")
+	assert.Equal(t, []string{"step only"}, bodies(decode(t, second)), "second run")
 }
 
 func runPanicInGo(t *testing.T) lifecycletest.Result {
@@ -206,17 +186,12 @@ func runPanicInGo(t *testing.T) lifecycletest.Result {
 
 func TestPanicInGo(t *testing.T) {
 	res := runPanicInGo(t)
-	if res.ExitCode != 1 || res.Reason != "" || len(res.FailedSteps) != 0 {
-		t.Errorf("exit %d reason %q failed %v", res.ExitCode, res.Reason, res.FailedSteps)
-	}
+	assert.Equal(t, 1, res.ExitCode)
+	assert.Empty(t, res.Reason)
+	assert.Empty(t, res.FailedSteps)
 	lines := decode(t, res)
-	last := lines[len(lines)-1]
-	if last.str("event_name") != "process.crash" || last.str("goroutine") != "worker" || last.str("exception.message") != "panic: boom" {
-		t.Errorf("last line %v", last)
-	}
-	if got := bodies(lines); !equal(got, []string{"step a"}) {
-		t.Errorf("bodies %v", got)
-	}
+	assertFields(t, lines[len(lines)-1], line{"event_name": "process.crash", "goroutine": "worker", "exception.message": "panic: boom"})
+	assert.Equal(t, []string{"step a"}, bodies(lines))
 }
 
 func runPanicInFn(t *testing.T) lifecycletest.Result {
@@ -227,13 +202,10 @@ func runPanicInFn(t *testing.T) lifecycletest.Result {
 
 func TestPanicInFn(t *testing.T) {
 	res := runPanicInFn(t)
-	if res.ExitCode != 1 || res.Reason != "" {
-		t.Errorf("exit %d reason %q failed %v", res.ExitCode, res.Reason, res.FailedSteps)
-	}
+	assert.Equal(t, 1, res.ExitCode)
+	assert.Empty(t, res.Reason)
 	lines := decode(t, res)
-	if last := lines[len(lines)-1]; last.str("event_name") != "process.crash" {
-		t.Errorf("last line %v", last)
-	}
+	assert.Equal(t, "process.crash", lines[len(lines)-1].str("event_name"))
 }
 
 func runGraceForces(t *testing.T) lifecycletest.Result {
@@ -245,13 +217,10 @@ func runGraceForces(t *testing.T) lifecycletest.Result {
 
 func TestGraceForcesAHangingStep(t *testing.T) {
 	res := runGraceForces(t)
-	if res.Reason != lifecycle.ReasonForced || res.ExitCode != 0 {
-		t.Errorf("exit %d reason %q failed %v", res.ExitCode, res.Reason, res.FailedSteps)
-	}
+	assert.Equal(t, lifecycle.ReasonForced, res.Reason)
+	assert.Equal(t, 0, res.ExitCode)
 	lines := decode(t, res)
-	if last := lines[len(lines)-1]; last.str("reason") != "forced" || last.str("step") != "slow" {
-		t.Errorf("last line %v", last)
-	}
+	assertFields(t, lines[len(lines)-1], line{"reason": "forced", "step": "slow"})
 }
 
 // runConcurrent has eight Go goroutines log at once while a step hangs past the grace and
@@ -291,11 +260,8 @@ func TestConcurrentLinesAndLateWriter(t *testing.T) {
 			ticks++
 		}
 	}
-	if ticks != 400 || res.Reason != lifecycle.ReasonForced {
-		t.Errorf("%d tick lines, reason %q; want 400 whole lines and a forced stop", ticks, res.Reason)
-	}
+	assert.Equal(t, 400, ticks, "want 400 whole tick lines")
+	assert.Equal(t, lifecycle.ReasonForced, res.Reason)
 	time.Sleep(20 * time.Millisecond)
-	if len(res.Lines) != n {
-		t.Error("Lines changed after Run returned")
-	}
+	assert.Len(t, res.Lines, n, "Lines changed after Run returned")
 }

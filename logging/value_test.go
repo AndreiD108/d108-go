@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"math"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestNestedNonFiniteKeepsSiblings(t *testing.T) {
@@ -19,19 +21,12 @@ func TestNestedNonFiniteKeepsSiblings(t *testing.T) {
 	log.Info("s", "st", stats{Mean: math.NaN(), Max: 3, Hist: []float64{1, math.Inf(1)}, Skip: "x"},
 		"m", map[string]any{"a": math.Inf(-1), "b": "ok"})
 	got := one(t, buf)
-	want := map[string]any{
+	assertFields(t, map[string]any{
 		"st.mean": "NaN", "st.max": json.Number("3"), "st.hist": `[1,"+Inf"]`,
 		"m.a": "-Inf", "m.b": "ok",
-	}
-	for k, v := range want {
-		if got[k] != v {
-			t.Errorf("%s = %#v, want %#v", k, got[k], v)
-		}
-	}
+	}, got)
 	for _, k := range []string{"st.skip", "st.opt", "st.Skip"} {
-		if _, ok := got[k]; ok {
-			t.Errorf("%s must not be written", k)
-		}
+		assert.NotContains(t, got, k, "must not be written")
 	}
 }
 
@@ -45,10 +40,7 @@ func logInlineGroup(log *slog.Logger) {
 func TestInlineGroupUnderWithGroup(t *testing.T) {
 	log, buf := capture(t)
 	logInlineGroup(log)
-	got := one(t, buf)
-	if got["db.n"] != json.Number("1") || got["db.q.s"] != "v" || got["db.q.k"] != json.Number("2") {
-		t.Errorf("got %v", got)
-	}
+	assertFields(t, map[string]any{"db.n": json.Number("1"), "db.q.s": "v", "db.q.k": json.Number("2")}, one(t, buf))
 }
 
 func logMalformedNumbers(log *slog.Logger) {
@@ -60,16 +52,10 @@ func logMalformedNumbers(log *slog.Logger) {
 func TestMalformedNumberBecomesString(t *testing.T) {
 	log, buf := capture(t)
 	logMalformedNumbers(log)
-	got := one(t, buf)
-	want := map[string]any{
+	assertFields(t, map[string]any{
 		"bad": "1.2.3", "nan": "NaN", "inf": "+Inf", "plus": "+1", "lead": "01", "hex": "0x1",
 		"good": json.Number("42"), "neg": json.Number("-1.5e-3"), "sib": "kept",
-	}
-	for k, v := range want {
-		if got[k] != v {
-			t.Errorf("%s = %#v, want %#v", k, got[k], v)
-		}
-	}
+	}, one(t, buf))
 }
 
 type embedded struct {
@@ -87,12 +73,10 @@ func TestStructShapes(t *testing.T) {
 	log, buf := capture(t)
 	log.Info("o", "o", outer{embedded: embedded{Inner: 7}, Name: "n", When: map[string]int{"b": 2, "a": 1}})
 	got := one(t, buf)
-	if got["o.inner"] != json.Number("7") || got["o.Name"] != "n" || got["o.when.a"] != json.Number("1") || got["o.when.b"] != json.Number("2") {
-		t.Errorf("got %v", got)
-	}
-	if _, ok := got["o.Ptr"]; ok {
-		t.Error("a nil pointer is null and must be left out")
-	}
+	assertFields(t, map[string]any{
+		"o.inner": json.Number("7"), "o.Name": "n", "o.when.a": json.Number("1"), "o.when.b": json.Number("2"),
+	}, got)
+	assert.NotContains(t, got, "o.Ptr", "a nil pointer is null and must be left out")
 }
 
 type node struct {
@@ -109,8 +93,5 @@ func logCycle(log *slog.Logger) {
 func TestCyclicEmbeddedStructEnds(t *testing.T) {
 	log, buf := capture(t)
 	logCycle(log)
-	got := one(t, buf)
-	if got["after"] != "kept" || got["n.v"] != json.Number("1") {
-		t.Errorf("got %v", got)
-	}
+	assertFields(t, map[string]any{"after": "kept", "n.v": json.Number("1")}, one(t, buf))
 }

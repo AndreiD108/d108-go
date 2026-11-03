@@ -1,16 +1,17 @@
 package secrets
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/d108-go/doctor"
 	"github.com/AndreiD108/d108-go/failure"
@@ -41,80 +42,52 @@ func setMachine(t *testing.T, m machineID) {
 func TestRoundTrip(t *testing.T) {
 	dir := setup(t)
 	s := Open(id, pepper)
-	if err := s.Save("token", "t-1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Save("other", "o-1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Save("token", "t-2"); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, s.Save("token", "t-1"))
+	require.NoError(t, s.Save("other", "o-1"))
+	require.NoError(t, s.Save("token", "t-2"))
 	for name, want := range map[string]string{"token": "t-2", "other": "o-1"} {
 		got, err := s.Load(name)
-		if err != nil || got != want {
-			t.Errorf("Load(%s) = %q, %v; want %q", name, got, err, want)
-		}
+		require.NoError(t, err, "Load(%s)", name)
+		assert.Equal(t, want, got, "Load(%s)", name)
 	}
 	names, err := s.Names()
-	if err != nil || strings.Join(names, ",") != "other,token" {
-		t.Errorf("Names = %v, %v", names, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, []string{"other", "token"}, names)
 	for _, f := range []string{FileName, KeyFileName} {
 		info, err := os.Stat(filepath.Join(dir, f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if info.Mode().Perm() != 0o600 {
-			t.Errorf("%s mode %o", f, info.Mode().Perm())
-		}
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "%s mode", f)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, FileName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(data, []byte("t-2")) || bytes.Contains(data, []byte("token")) {
-		t.Error("the file holds a name or a value in clear")
-	}
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "t-2", "the file holds a value in clear")
+	assert.NotContains(t, string(data), "token", "the file holds a name in clear")
 	// A second Store over the same directory reads what the first wrote.
 	got, err := Open(id, pepper).Load("other")
-	if err != nil || got != "o-1" {
-		t.Errorf("second store: %q, %v", got, err)
-	}
+	require.NoError(t, err, "second store")
+	assert.Equal(t, "o-1", got, "second store")
 }
 
 func TestDeleteAndUnknown(t *testing.T) {
 	setup(t)
 	s := Open(id, pepper)
-	if _, err := s.Load("none"); failure.ClassOf(err) != failure.NotFound {
-		t.Errorf("Load on an empty store: %v", err)
-	}
-	if err := s.Save("a", "1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Delete("a"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Delete("a"); err != nil {
-		t.Errorf("second Delete: %v", err)
-	}
-	if _, err := s.Load("a"); failure.ClassOf(err) != failure.NotFound {
-		t.Errorf("after Delete: %v", err)
-	}
+	_, err := s.Load("none")
+	assert.Equal(t, failure.NotFound, failure.ClassOf(err), "Load on an empty store: %v", err)
+	require.NoError(t, s.Save("a", "1"))
+	require.NoError(t, s.Delete("a"))
+	require.NoError(t, s.Delete("a"), "second Delete")
+	_, err = s.Load("a")
+	assert.Equal(t, failure.NotFound, failure.ClassOf(err), "after Delete: %v", err)
 	names, err := s.Names()
-	if err != nil || len(names) != 0 {
-		t.Errorf("Names = %v, %v", names, err)
-	}
-	if err := s.Save("", "x"); failure.ClassOf(err) != failure.Usage {
-		t.Errorf("empty name: %v", err)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, names)
+	err = s.Save("", "x")
+	assert.Equal(t, failure.Usage, failure.ClassOf(err), "empty name: %v", err)
 }
 
 func TestOtherMachineIsAuth(t *testing.T) {
 	dir := setup(t)
-	if err := Open(id, pepper).Save("token", "t"); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, Open(id, pepper).Save("token", "t"))
 	cases := map[string]machineID{
 		"other id":       {Source: sourceLinux, Value: "machine-b"},
 		"other platform": {Source: sourceMacOS, Value: "machine-a"},
@@ -124,22 +97,17 @@ func TestOtherMachineIsAuth(t *testing.T) {
 			setMachine(t, m)
 			s := Open(id, pepper)
 			_, err := s.Load("token")
-			if failure.ClassOf(err) != failure.Auth || !strings.Contains(err.Error(), "cannot be read on this machine") {
-				t.Errorf("Load: %v", err)
-			}
-			if err := s.Save("token", "t2"); failure.ClassOf(err) != failure.Auth {
-				t.Errorf("Save: %v", err)
-			}
+			assert.Equal(t, failure.Auth, failure.ClassOf(err), "Load: %v", err)
+			require.ErrorContains(t, err, "cannot be read on this machine")
+			err = s.Save("token", "t2")
+			assert.Equal(t, failure.Auth, failure.ClassOf(err), "Save: %v", err)
 		})
 	}
 	t.Run("key file lost", func(t *testing.T) {
-		if err := os.Remove(filepath.Join(dir, KeyFileName)); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.Remove(filepath.Join(dir, KeyFileName)))
 		_, err := Open(id, pepper).Load("token")
-		if failure.ClassOf(err) != failure.Auth || !strings.Contains(err.Error(), "key file is missing") {
-			t.Errorf("Load: %v", err)
-		}
+		assert.Equal(t, failure.Auth, failure.ClassOf(err), "Load: %v", err)
+		assert.ErrorContains(t, err, "key file is missing")
 	})
 }
 
@@ -147,28 +115,21 @@ func TestPepper(t *testing.T) {
 	for _, p := range []string{"pp-k7q2m4x9wb", "github.com/someone/public-tool", "", "ü \x00 two\nlines"} {
 		t.Run(p, func(t *testing.T) {
 			setup(t)
-			if err := Open(id, p).Save("token", "t"); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, Open(id, p).Save("token", "t"))
 			got, err := Open(id, p).Load("token")
-			if err != nil || got != "t" {
-				t.Errorf("Load = %q, %v", got, err)
-			}
+			require.NoError(t, err)
+			assert.Equal(t, "t", got)
 		})
 	}
 	t.Run("other pepper", func(t *testing.T) {
 		setup(t)
-		if err := Open(id, "pp-aaaaaaaaaa").Save("token", "t"); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, Open(id, "pp-aaaaaaaaaa").Save("token", "t"))
 		for _, other := range []string{"pp-bbbbbbbbbb", "", "pp-aaaaaaaaaa\x00"} {
 			s := Open(id, other)
-			if _, err := s.Load("token"); failure.ClassOf(err) != failure.Auth {
-				t.Errorf("Load with %q: %v", other, err)
-			}
-			if err := s.Save("token", "t2"); failure.ClassOf(err) != failure.Auth {
-				t.Errorf("Save with %q: %v", other, err)
-			}
+			_, err := s.Load("token")
+			assert.Equal(t, failure.Auth, failure.ClassOf(err), "Load with %q: %v", other, err)
+			err = s.Save("token", "t2")
+			assert.Equal(t, failure.Auth, failure.ClassOf(err), "Save with %q: %v", other, err)
 		}
 	})
 }
@@ -176,9 +137,7 @@ func TestPepper(t *testing.T) {
 func TestDamagedFileIsAuth(t *testing.T) {
 	dir := setup(t)
 	s := Open(id, pepper)
-	if err := s.Save("token", "t"); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, s.Save("token", "t"))
 	path := filepath.Join(dir, FileName)
 	for name, content := range map[string]string{
 		"not json":      "{",
@@ -186,42 +145,28 @@ func TestDamagedFileIsAuth(t *testing.T) {
 		"bad nonce":     `{"version":1,"kdf":"hkdf-sha256","cipher":"aes-256-gcm","machine_id_source":"linux-machine-id","nonce":"AA==","ciphertext":"AA=="}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 			_, err := s.Load("token")
-			if failure.ClassOf(err) != failure.Auth || !errors.Is(err, errFormat) {
-				t.Errorf("Load: %v", err)
-			}
+			assert.Equal(t, failure.Auth, failure.ClassOf(err), "Load: %v", err)
+			assert.ErrorIs(t, err, errFormat)
 		})
 	}
 	t.Run("ciphertext changed", func(t *testing.T) {
 		// Save refuses a file it cannot open, so start the file again.
-		if err := os.Remove(path); err != nil {
-			t.Fatal(err)
-		}
-		if err := Open(id, pepper).Save("token", "t"); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.Remove(path))
+		require.NoError(t, Open(id, pepper).Save("token", "t"))
 		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		var env envelope
-		if err := json.Unmarshal(data, &env); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, json.Unmarshal(data, &env))
 		ct, _ := base64.StdEncoding.DecodeString(env.Ciphertext)
 		ct[0] ^= 1
 		env.Ciphertext = base64.StdEncoding.EncodeToString(ct)
 		data, _ = json.Marshal(env)
-		if err := os.WriteFile(path, data, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(path, data, 0o600))
 		_, err = s.Load("token")
-		if failure.ClassOf(err) != failure.Auth || !errors.Is(err, errOpen) {
-			t.Errorf("Load: %v", err)
-		}
+		assert.Equal(t, failure.Auth, failure.ClassOf(err), "Load: %v", err)
+		assert.ErrorIs(t, err, errOpen)
 	})
 }
 
@@ -232,17 +177,15 @@ func TestConcurrentSaves(t *testing.T) {
 	for g := range 2 {
 		wg.Go(func() {
 			for i := range 20 {
-				if err := s.Save("k", strings.Repeat("ab", g+i)); err != nil {
-					t.Error(err)
-				}
+				assert.NoError(t, s.Save("k", strings.Repeat("ab", g+i)))
 			}
 		})
 	}
 	wg.Wait()
 	v, err := s.Load("k")
-	if err != nil || !strings.HasPrefix(v, "ab") || len(v)%2 != 0 {
-		t.Errorf("after the saves: %q, %v", v, err)
-	}
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(v, "ab"), "after the saves: %q", v)
+	assert.Equal(t, 0, len(v)%2, "after the saves: %q", v)
 }
 
 // TestFirstSavesFromTwoStores: two stores (two processes) saving into an empty directory at
@@ -254,16 +197,13 @@ func TestFirstSavesFromTwoStores(t *testing.T) {
 		var wg sync.WaitGroup
 		for i, s := range []*Store{a, b} {
 			wg.Go(func() {
-				if err := s.Save("k", strings.Repeat("x", i+1)); err != nil {
-					t.Error(err)
-				}
+				assert.NoError(t, s.Save("k", strings.Repeat("x", i+1)))
 			})
 		}
 		wg.Wait()
 		v, err := Open(id, pepper).Load("k")
-		if err != nil || (v != "x" && v != "xx") {
-			t.Fatalf("after two first saves: %q, %v", v, err)
-		}
+		require.NoError(t, err, "after two first saves")
+		require.Contains(t, []string{"x", "xx"}, v, "after two first saves")
 	}
 }
 
@@ -272,25 +212,13 @@ func TestFailedFirstSavePublishesNoKey(t *testing.T) {
 		t.Skip("root writes anywhere")
 	}
 	dir := setup(t)
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.Chmod(dir, 0o700); err != nil {
-			t.Error(err)
-		}
-	})
+	require.NoError(t, os.Chmod(dir, 0o500))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(dir, 0o700)) })
 	err := Open(id, pepper).Save("k", "v")
-	if failure.ClassOf(err) != failure.Permission {
-		t.Errorf("Save: %v", err)
-	}
+	assert.Equal(t, failure.Permission, failure.ClassOf(err), "Save: %v", err)
 	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 0 {
-		t.Errorf("files left after the failed save: %v", entries)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, entries, "files left after the failed save")
 }
 
 func TestDoctorSection(t *testing.T) {
@@ -299,41 +227,27 @@ func TestDoctorSection(t *testing.T) {
 	t.Cleanup(agentprobe.Off())
 	section := func() map[string]map[string]any {
 		data, err := json.Marshal(doctor.Build(context.Background(), id))
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		var report map[string]map[string]map[string]any
-		if err := json.Unmarshal(data, &report); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, json.Unmarshal(data, &report))
 		return report["secrets"]
 	}
-	if got := section(); got["stored"]["value"] != "none" {
-		t.Errorf("empty: %v", got)
-	}
-	if err := s.Save("token", "t"); err != nil {
-		t.Fatal(err)
-	}
+	assert.Equal(t, "none", section()["stored"]["value"], "empty")
+	require.NoError(t, s.Save("token", "t"))
 	got := section()
-	if got["token"]["value"] != "stored" || len(got) != 1 {
-		t.Errorf("one secret: %v", got)
-	}
-	if _, has := got["token"]["note"]; has {
-		t.Errorf("value leaked into the report: %v", got)
-	}
+	assert.Len(t, got, 1, "one secret: %v", got)
+	assert.Equal(t, "stored", got["token"]["value"])
+	assert.NotContains(t, got["token"], "note", "value leaked into the report")
 	setMachine(t, machineID{Source: sourceLinux, Value: "machine-b"})
 	got = section()
-	if got["error"] == nil || got["error"]["note"] != "enter the secrets again" {
-		t.Errorf("other machine: %v", got)
-	}
+	require.NotNil(t, got["error"], "other machine: %v", got)
+	assert.Equal(t, "enter the secrets again", got["error"]["note"])
 }
 
 // TestFixture opens the contract's envelope: the bytes every d108 library must read.
 func TestFixture(t *testing.T) {
 	data, err := os.ReadFile("testdata/secrets.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	var fx struct {
 		KeyFile         string            `json:"key_file"`
 		MachineIDSource string            `json:"machine_id_source"`
@@ -342,29 +256,19 @@ func TestFixture(t *testing.T) {
 		Envelope        string            `json:"envelope"`
 		Values          map[string]string `json:"values"`
 	}
-	if err := json.Unmarshal(data, &fx); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, json.Unmarshal(data, &fx))
 	dir := setup(t)
 	setMachine(t, machineID{Source: fx.MachineIDSource, Value: fx.MachineID})
 	keyFile, err := base64.StdEncoding.DecodeString(fx.KeyFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, KeyFileName), keyFile, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(fx.Envelope), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if fx.Pepper == "" || len(fx.Values) == 0 {
-		t.Fatalf("fixture lacks its pepper or values: %+v", fx)
-	}
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, KeyFileName), keyFile, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, FileName), []byte(fx.Envelope), 0o600))
+	require.NotEmpty(t, fx.Pepper, "fixture lacks its pepper")
+	require.NotEmpty(t, fx.Values, "fixture lacks its values")
 	s := Open(id, fx.Pepper)
 	for name, want := range fx.Values {
 		got, err := s.Load(name)
-		if err != nil || got != want {
-			t.Errorf("Load(%s) = %q, %v; want %q", name, got, err, want)
-		}
+		require.NoError(t, err, "Load(%s)", name)
+		assert.Equal(t, want, got, "Load(%s)", name)
 	}
 }

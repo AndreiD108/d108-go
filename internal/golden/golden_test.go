@@ -10,11 +10,12 @@ import (
 	"log/slog"
 	"net"
 	"os"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/AndreiD108/d108-go/failure"
@@ -61,15 +62,11 @@ type errorSpec struct {
 func load(t *testing.T) corpus {
 	t.Helper()
 	raw, err := os.ReadFile("cases.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	var c corpus
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	if err := dec.Decode(&c); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, dec.Decode(&c))
 	return c
 }
 
@@ -80,9 +77,7 @@ func writer(t *testing.T, c corpus) (*slog.Logger, *bytes.Buffer) {
 	t.Setenv("LOG_LEVEL", c.Context.MinLevel)
 	t.Setenv("GOLDEN_LOG_LEVEL", "")
 	now, err := time.Parse(time.RFC3339Nano, c.Context.Now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	id := identity.Identity{Name: c.Context.Name, Version: c.Context.Version, InstanceID: c.Context.InstanceID, PID: c.Context.PID}
 	var buf bytes.Buffer
 	return logging.New(id, logging.Writer(&buf), logging.Now(func() time.Time { return now })), &buf
@@ -113,37 +108,25 @@ func write(t *testing.T, log *slog.Logger, buf *bytes.Buffer, c call) []byte {
 func TestCorpus(t *testing.T) {
 	c := load(t)
 	log, buf := writer(t, c)
-	if len(c.Cases) != 16 {
-		t.Fatalf("corpus has %d cases, want 16", len(c.Cases))
-	}
+	require.Len(t, c.Cases, 16)
 	for _, tc := range c.Cases {
 		t.Run(tc.Name, func(t *testing.T) {
 			line := write(t, log, buf, tc.Call)
 
 			if string(tc.Expected) == "null" {
-				if len(line) != 0 {
-					t.Fatalf("expected nothing, got %s", line)
-				}
+				require.Empty(t, line, "expected nothing")
 				return
 			}
-			if len(line) == 0 {
-				t.Fatal("nothing was written")
-			}
-			if !bytes.HasPrefix(line, []byte(`{"timestamp":`)) {
-				t.Errorf("timestamp is not the first key: %.60s", line)
-			}
-			if bytes.Count(line, []byte("\n")) != 1 || line[len(line)-1] != '\n' {
-				t.Errorf("the output must be one line ending in a newline: %q", line)
-			}
+			require.NotEmpty(t, line, "nothing was written")
+			assert.True(t, bytes.HasPrefix(line, []byte(`{"timestamp":`)), "timestamp is not the first key: %.60s", line)
+			assert.Equal(t, 1, bytes.Count(line, []byte("\n")), "the output must be one line: %q", line)
+			assert.True(t, bytes.HasSuffix(line, []byte("\n")), "the output must end in a newline: %q", line)
 			got := decode(t, line)
 			if string(tc.Expected) == `"see checks"` {
 				checkOversized(t, line, got, tc.Call)
 				return
 			}
-			want := decode(t, tc.Expected)
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("line differs\n got: %v\nwant: %v", got, want)
-			}
+			assert.Equal(t, decode(t, tc.Expected), got)
 		})
 	}
 }
@@ -153,9 +136,7 @@ func decode(t *testing.T, raw []byte) map[string]any {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var m map[string]any
-	if err := dec.Decode(&m); err != nil {
-		t.Fatalf("decode %q: %v", raw, err)
-	}
+	require.NoError(t, dec.Decode(&m), "decode %q", raw)
 	return m
 }
 
@@ -172,7 +153,7 @@ func parseLevel(t *testing.T, s string) slog.Level {
 	case "fatal":
 		return logging.LevelFatal
 	}
-	t.Fatalf("unknown level %q", s)
+	require.FailNow(t, "unknown level", s)
 	return 0
 }
 
@@ -181,13 +162,9 @@ func spanContext(t *testing.T, ctx context.Context, c call) context.Context {
 		return ctx
 	}
 	traceID, err := trace.TraceIDFromHex(c.Span.TraceID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	spanID, err := trace.SpanIDFromHex(c.Span.SpanID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	sc := trace.NewSpanContext(trace.SpanContextConfig{TraceID: traceID, SpanID: spanID, TraceFlags: trace.FlagsSampled})
 	return trace.ContextWithSpanContext(ctx, sc)
 }
@@ -198,13 +175,10 @@ func attrsOf(t *testing.T, pairs []json.RawMessage) []slog.Attr {
 	var attrs []slog.Attr
 	for _, p := range pairs {
 		var pair []json.RawMessage
-		if err := json.Unmarshal(p, &pair); err != nil || len(pair) != 2 {
-			t.Fatalf("bad attr pair %s", p)
-		}
+		require.NoError(t, json.Unmarshal(p, &pair), "bad attr pair %s", p)
+		require.Len(t, pair, 2, "bad attr pair %s", p)
 		var key string
-		if err := json.Unmarshal(pair[0], &key); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, json.Unmarshal(pair[0], &key))
 		attrs = append(attrs, attrOf(t, key, pair[1]))
 	}
 	return attrs
@@ -214,9 +188,7 @@ func attrOf(t *testing.T, key string, raw json.RawMessage) slog.Attr {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var v any
-	if err := dec.Decode(&v); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, dec.Decode(&v))
 	return attrValue(t, key, v)
 }
 
@@ -269,11 +241,9 @@ func errorOf(t *testing.T, spec *errorSpec) error {
 	case "net.OpError":
 		err = &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("i/o timeout")}
 	default:
-		t.Fatalf("the corpus uses an error type this test does not make: %q", spec.Type)
+		require.FailNow(t, "the corpus uses an error type this test does not make", spec.Type)
 	}
-	if err.Error() != spec.Message {
-		t.Fatalf("error message %q, corpus wants %q", err.Error(), spec.Message)
-	}
+	require.EqualError(t, err, spec.Message)
 	return err
 }
 
@@ -323,47 +293,23 @@ func number(key string, v any) slog.Attr {
 }
 
 func checkOversized(t *testing.T, line []byte, got map[string]any, c call) {
-	if len(line) > 64<<10 {
-		t.Errorf("line is %d bytes, over 65536", len(line))
-	}
-	if got["small"] != "keep" {
-		t.Errorf("small = %v", got["small"])
-	}
-	if got["log.truncated"] != true {
-		t.Errorf("log.truncated = %v", got["log.truncated"])
-	}
+	assert.LessOrEqual(t, len(line), 64<<10, "line size")
+	assert.Equal(t, "keep", got["small"])
+	assert.Equal(t, true, got["log.truncated"])
 	for _, k := range []string{"timestamp", "severity_number", "severity_text", "body", "service.name", "service.version", "service.instance.id", "process.pid"} {
-		if _, ok := got[k]; !ok {
-			t.Errorf("fixed key %s missing", k)
-		}
+		assert.Contains(t, got, k, "fixed key missing")
 	}
-	if got["body"] != c.Msg {
-		t.Errorf("body = %v", got["body"])
-	}
+	assert.Equal(t, c.Msg, got["body"])
 	payload, _ := got["payload"].(string)
 	input := strings.Repeat("a", 100000)
 	head, rest, ok := strings.Cut(payload, "…[")
-	if !ok {
-		t.Fatalf("payload has no sentinel: %.80s", payload)
-	}
+	require.True(t, ok, "payload has no sentinel: %.80s", payload)
 	count, tail, ok := strings.Cut(rest, " bytes cut]…")
-	if !ok {
-		t.Fatalf("payload sentinel is malformed: %.80s", rest)
-	}
-	if !strings.HasPrefix(input, head) || !strings.HasSuffix(input, tail) {
-		t.Error("head or tail is not a prefix or suffix of the input")
-	}
-	var n int
-	if _, err := json.Number(count).Int64(); err != nil {
-		t.Errorf("count %q is not a number", count)
-	} else {
-		v, _ := json.Number(count).Int64()
-		n = int(v)
-	}
-	if n != len(input)-len(head)-len(tail) {
-		t.Errorf("N = %d, want %d", n, len(input)-len(head)-len(tail))
-	}
-	if len(payload) < 256 {
-		t.Errorf("payload kept %d bytes, want at least 256", len(payload))
-	}
+	require.True(t, ok, "payload sentinel is malformed: %.80s", rest)
+	assert.True(t, strings.HasPrefix(input, head), "head is not a prefix of the input")
+	assert.True(t, strings.HasSuffix(input, tail), "tail is not a suffix of the input")
+	n, err := json.Number(count).Int64()
+	require.NoError(t, err, "count %q is not a number", count)
+	assert.Equal(t, int64(len(input)-len(head)-len(tail)), n, "N")
+	assert.GreaterOrEqual(t, len(payload), 256, "payload kept too few bytes")
 }

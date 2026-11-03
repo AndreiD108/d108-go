@@ -4,13 +4,12 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"go.opentelemetry.io/otel/trace"
 )
 
 func TestEnvWithoutSpanIsNil(t *testing.T) {
-	if env := Env(context.Background()); env != nil {
-		t.Errorf("Env = %v, want nil", env)
-	}
+	assert.Nil(t, Env(context.Background()))
 }
 
 func TestEnvCarriesTraceparentAndTracestate(t *testing.T) {
@@ -23,8 +22,5 @@ func TestEnvCarriesTraceparentAndTracestate(t *testing.T) {
 		TraceState: ts,
 	})
 	ctx := trace.ContextWithSpanContext(context.Background(), parent)
-	env := Env(ctx)
-	if len(env) != 2 || env[0] != "TRACEPARENT=00-0102030405060708090a0b0c0d0e0f10-0102030405060708-01" || env[1] != "TRACESTATE=vendor=x" {
-		t.Errorf("Env = %v", env)
-	}
+	assert.Equal(t, []string{"TRACEPARENT=00-0102030405060708090a0b0c0d0e0f10-0102030405060708-01", "TRACESTATE=vendor=x"}, Env(ctx))
 }

@@ -5,11 +5,11 @@ package tracing
 import (
 	"context"
 	"os"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
@@ -25,17 +25,9 @@ func TestSetupOnWithEndpoint(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
 
 	shutdown := Setup(context.Background(), identity.New("tracetest"))
-	if !Enabled() {
-		t.Error("not Enabled with the variable set")
-	}
-	if _, ok := otel.GetTracerProvider().(*sdktrace.TracerProvider); !ok {
-		t.Fatalf("provider is %T", otel.GetTracerProvider())
-	}
-	fields := otel.GetTextMapPropagator().Fields()
-	slices.Sort(fields)
-	if strings.Join(fields, " ") != "baggage traceparent tracestate" {
-		t.Errorf("propagator fields %v", fields)
-	}
+	assert.True(t, Enabled(), "not Enabled with the variable set")
+	require.IsType(t, &sdktrace.TracerProvider{}, otel.GetTracerProvider())
+	assert.ElementsMatch(t, []string{"baggage", "traceparent", "tracestate"}, otel.GetTextMapPropagator().Fields(), "propagator fields")
 	_, span := otel.Tracer("t").Start(context.Background(), "x")
 	span.End()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -43,7 +35,5 @@ func TestSetupOnWithEndpoint(t *testing.T) {
 	// Nothing listens on port 1, so the flush fails; the shutdown must still return in time.
 	start := time.Now()
 	_ = shutdown(ctx)
-	if time.Since(start) > 3*time.Second {
-		t.Errorf("shutdown took %v", time.Since(start))
-	}
+	assert.LessOrEqual(t, time.Since(start), 3*time.Second, "shutdown time")
 }

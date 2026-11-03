@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/AndreiD108/d108-go/failure"
 	"github.com/AndreiD108/d108-go/identity"
 )
@@ -43,9 +46,7 @@ func lines(t *testing.T, buf *bytes.Buffer) []map[string]any {
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.UseNumber()
 		var m map[string]any
-		if err := dec.Decode(&m); err != nil {
-			t.Fatalf("decode %q: %v", raw, err)
-		}
+		require.NoError(t, dec.Decode(&m), "decode %q", raw)
 		out = append(out, m)
 	}
 	return out
@@ -54,10 +55,16 @@ func lines(t *testing.T, buf *bytes.Buffer) []map[string]any {
 func one(t *testing.T, buf *bytes.Buffer) map[string]any {
 	t.Helper()
 	ls := lines(t, buf)
-	if len(ls) != 1 {
-		t.Fatalf("want one line, got %d: %s", len(ls), buf.String())
-	}
+	require.Len(t, ls, 1, buf.String())
 	return ls[0]
+}
+
+// assertFields checks each key of want against the decoded line got.
+func assertFields(t *testing.T, want, got map[string]any) {
+	t.Helper()
+	for k, v := range want {
+		assert.Equal(t, v, got[k], k)
+	}
 }
 
 type stackErr struct{ msg string }
@@ -87,21 +94,14 @@ func TestValueConversions(t *testing.T) {
 		strings.Repeat("k", 129), "dropped",
 	)
 	got := one(t, buf)
-	want := map[string]any{
+	assertFields(t, map[string]any{
 		"dur": "1.5s", "when": "2026-01-02T02:04:05Z", "nan": "NaN", "inf": "-Inf",
 		"pt.x": json.Number("1"), "pt.y": `["a"]`, "m.b": json.Number("2"), "bytes": "raw",
 		"u": json.Number("7"), "f": json.Number("2.5"), "g.n": json.Number("1"), "g.h.ok": true,
 		"attr.event_name": "not.an.event",
-	}
-	for k, v := range want {
-		if got[k] != v {
-			t.Errorf("%s = %#v, want %#v", k, got[k], v)
-		}
-	}
+	}, got)
 	for _, k := range []string{"m.a", "empty", strings.Repeat("k", 129), "event_name"} {
-		if _, ok := got[k]; ok {
-			t.Errorf("%s must not be written", k)
-		}
+		assert.NotContains(t, got, k, "must not be written")
 	}
 }
 
@@ -109,30 +109,24 @@ func TestErrorWithStack(t *testing.T) {
 	log, buf := capture(t)
 	log.Error("x", "err", stackErr{"boom"})
 	got := one(t, buf)
-	if got["exception.type"] != "logging.stackErr" || got["exception.message"] != "boom" || got["exception.stacktrace"] != "main.go:1\nmain.go:2" {
-		t.Errorf("got %v", got)
-	}
-	if _, ok := got["err"]; ok {
-		t.Error("the attribute key of an error must not be written")
-	}
+	assertFields(t, map[string]any{
+		"exception.type": "logging.stackErr", "exception.message": "boom", "exception.stacktrace": "main.go:1\nmain.go:2",
+	}, got)
+	assert.NotContains(t, got, "err", "the attribute key of an error must not be written")
 }
 
 func TestFatalLevel(t *testing.T) {
 	log, buf := capture(t)
 	log.Log(context.Background(), LevelFatal, "down")
-	got := one(t, buf)
-	if got["severity_number"] != json.Number("21") || got["severity_text"] != "FATAL" {
-		t.Errorf("got %v", got)
-	}
+	assertFields(t, map[string]any{"severity_number": json.Number("21"), "severity_text": "FATAL"}, one(t, buf))
 }
 
 func TestLoggerAttrsAndGroups(t *testing.T) {
 	log, buf := capture(t)
 	log.With("svc", "a").WithGroup("db").With("host", "h").Info("q", "ms", 3, logging_eventName())
-	got := one(t, buf)
-	if got["svc"] != "a" || got["db.host"] != "h" || got["db.ms"] != json.Number("3") || got["event_name"] != "db.query" {
-		t.Errorf("got %v", got)
-	}
+	assertFields(t, map[string]any{
+		"svc": "a", "db.host": "h", "db.ms": json.Number("3"), "event_name": "db.query",
+	}, one(t, buf))
 }
 
 func logging_eventName() slog.Attr { return Event("db.query") }
@@ -142,19 +136,12 @@ func TestContextAttrsPrecedence(t *testing.T) {
 	ctx := WithAttrs(context.Background(), slog.String("caller.id", "s7"), slog.Int("x", 1))
 	ctx = WithAttrs(ctx, slog.Int("y", 1))
 	log.With("x", 0, "z", 0).InfoContext(ctx, "m", "x", 2)
-	got := one(t, buf)
-	if got["caller.id"] != "s7" || got["x"] != json.Number("2") || got["y"] != json.Number("1") || got["z"] != json.Number("0") {
-		t.Errorf("got %v", got)
-	}
-	if len(Attrs(ctx)) != 3 {
-		t.Errorf("Attrs(ctx) = %v", Attrs(ctx))
-	}
-	if FromContext(context.Background()) != slog.Default() {
-		t.Error("FromContext without a logger must give slog.Default")
-	}
-	if FromContext(NewContext(ctx, log)) != log {
-		t.Error("FromContext must give the logger NewContext set")
-	}
+	assertFields(t, map[string]any{
+		"caller.id": "s7", "x": json.Number("2"), "y": json.Number("1"), "z": json.Number("0"),
+	}, one(t, buf))
+	assert.Len(t, Attrs(ctx), 3)
+	assert.Same(t, slog.Default(), FromContext(context.Background()), "FromContext without a logger must give slog.Default")
+	assert.Same(t, log, FromContext(NewContext(ctx, log)), "FromContext must give the logger NewContext set")
 }
 
 func TestLevelFromEnvironment(t *testing.T) {
@@ -163,39 +150,43 @@ func TestLevelFromEnvironment(t *testing.T) {
 	t.Setenv("GOLDEN_LOG_LEVEL", "debug")
 	log := New(testID, Writer(buf), Now(clock(fixedNow)))
 	log.Debug("d")
-	if len(lines(t, buf)) != 1 {
-		t.Errorf("GOLDEN_LOG_LEVEL=debug must win over LOG_LEVEL=warn: %s", buf.String())
-	}
+	assert.Len(t, lines(t, buf), 1, "GOLDEN_LOG_LEVEL=debug must win over LOG_LEVEL=warn")
 	buf.Reset()
 	t.Setenv("GOLDEN_LOG_LEVEL", "")
 	log = New(testID, Writer(buf), Now(clock(fixedNow)))
 	log.Info("i")
 	log.Warn("w")
 	ls := lines(t, buf)
-	if len(ls) != 1 || ls[0]["body"] != "w" {
-		t.Errorf("LOG_LEVEL=warn must drop info: %s", buf.String())
-	}
+	require.Len(t, ls, 1, "LOG_LEVEL=warn must drop info")
+	assert.Equal(t, "w", ls[0]["body"])
 }
 
 func TestBadSettingsFallBackAndCheckFails(t *testing.T) {
 	t.Setenv("LOG_LEVEL", "verbose")
 	t.Setenv("LOG_OUTPUT", "")
 	err := Check(testID)
-	if !failure.Is(err, failure.Usage) || !strings.Contains(err.Error(), "LOG_LEVEL=verbose") {
-		t.Errorf("Check = %v", err)
-	}
+	require.True(t, failure.Is(err, failure.Usage), "Check = %v", err)
+	require.ErrorContains(t, err, "LOG_LEVEL=verbose")
 	var buf bytes.Buffer
 	log := New(testID, Writer(&buf), Now(clock(fixedNow)))
 	log.Info("still info")
 	ls := lines(t, &buf)
-	if len(ls) != 2 || ls[0]["event_name"] != "log.fallback" || ls[1]["body"] != "still info" {
-		t.Errorf("want log.fallback then the line at info: %s", buf.String())
-	}
+	require.Len(t, ls, 2, "want log.fallback then the line at info")
+	assert.Equal(t, "log.fallback", ls[0]["event_name"])
+	assert.Equal(t, "still info", ls[1]["body"])
 	t.Setenv("LOG_LEVEL", "")
 	t.Setenv("GOLDEN_LOG_OUTPUT", "syslog")
-	if err := Check(testID); !failure.Is(err, failure.Usage) || !strings.Contains(err.Error(), "GOLDEN_LOG_OUTPUT=syslog") {
-		t.Errorf("Check = %v", err)
-	}
+	err = Check(testID)
+	assert.True(t, failure.Is(err, failure.Usage), "Check = %v", err)
+	assert.ErrorContains(t, err, "GOLDEN_LOG_OUTPUT=syslog")
+}
+
+// assertOutput checks the resolved output and where it came from.
+func assertOutput(t *testing.T, output, source, msg string) {
+	t.Helper()
+	s := Resolve(testID)
+	assert.Equal(t, output, s.Output, msg)
+	assert.Equal(t, source, s.OutputSource, msg)
 }
 
 func TestOutputSelection(t *testing.T) {
@@ -204,38 +195,24 @@ func TestOutputSelection(t *testing.T) {
 	t.Setenv("LOG_OUTPUT", "")
 	defer func(m []string) { containerMarkers = m }(containerMarkers)
 	containerMarkers = nil
-	s := Resolve(testID)
-	if s.Output != OutputFile || s.OutputSource != "default" {
-		t.Errorf("default: %+v", s)
-	}
-	if !strings.HasSuffix(s.Dir, "/golden/logs") && !strings.HasSuffix(s.Dir, "/Logs/golden") {
-		t.Errorf("Dir = %q", s.Dir)
-	}
+	assertOutput(t, OutputFile, "default", "default")
+	dir := Resolve(testID).Dir
+	assert.True(t, strings.HasSuffix(dir, "/golden/logs") || strings.HasSuffix(dir, "/Logs/golden"), "Dir = %q", dir)
 
 	t.Setenv("LOG_OUTPUT", "stderr")
-	if s = Resolve(testID); s.Output != OutputStderr || s.OutputSource != "LOG_OUTPUT" {
-		t.Errorf("LOG_OUTPUT: %+v", s)
-	}
+	assertOutput(t, OutputStderr, "LOG_OUTPUT", "LOG_OUTPUT")
 	t.Setenv("GOLDEN_LOG_OUTPUT", "stdout")
-	if s = Resolve(testID); s.Output != OutputStdout || s.OutputSource != "GOLDEN_LOG_OUTPUT" {
-		t.Errorf("GOLDEN_LOG_OUTPUT must win: %+v", s)
-	}
+	assertOutput(t, OutputStdout, "GOLDEN_LOG_OUTPUT", "GOLDEN_LOG_OUTPUT must win")
 
 	t.Setenv("GOLDEN_LOG_OUTPUT", "")
 	t.Setenv("LOG_OUTPUT", "")
 	t.Setenv("JOURNAL_STREAM", "1:2")
-	if journalMatchesStdout() {
-		t.Error("JOURNAL_STREAM=1:2 must not match stdout")
-	}
+	assert.False(t, journalMatchesStdout(), "JOURNAL_STREAM=1:2 must not match stdout")
 	if dev, ino, ok := stdoutDevIno(); ok {
 		t.Setenv("JOURNAL_STREAM", dev+":"+ino)
-		if s = Resolve(testID); s.Output != OutputStdout || s.OutputSource != "JOURNAL_STREAM matches stdout" {
-			t.Errorf("JOURNAL_STREAM matching stdout: %+v", s)
-		}
+		assertOutput(t, OutputStdout, "JOURNAL_STREAM matches stdout", "JOURNAL_STREAM matching stdout")
 		t.Setenv("LOG_OUTPUT", "file")
-		if s = Resolve(testID); s.Output != OutputFile {
-			t.Errorf("LOG_OUTPUT=file must win over the journal: %+v", s)
-		}
+		assert.Equal(t, OutputFile, Resolve(testID).Output, "LOG_OUTPUT=file must win over the journal")
 	}
 }
 
@@ -246,9 +223,7 @@ func TestContainerLogOnlyWhenStdoutIsPID1s(t *testing.T) {
 	dir := t.TempDir()
 	marker, pid1Out, ownOut := dir+"/.containerenv", dir+"/pid1-stdout", dir+"/own-stdout"
 	for _, p := range []string{marker, pid1Out, ownOut} {
-		if err := os.WriteFile(p, nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(p, nil, 0o600))
 	}
 	defer func(m []string, l string, out *os.File) {
 		containerMarkers, containerLog, os.Stdout = m, l, out
@@ -257,36 +232,24 @@ func TestContainerLogOnlyWhenStdoutIsPID1s(t *testing.T) {
 
 	stdoutTo := func(path string) {
 		f, err := os.OpenFile(path, os.O_WRONLY, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		t.Cleanup(func() { _ = f.Close() })
 		os.Stdout = f
 	}
 
 	stdoutTo(ownOut)
-	if s := Resolve(testID); s.Output != OutputFile || s.OutputSource != "default" {
-		t.Errorf("a command piped or run by exec in a container must keep stdout for its result: %+v", s)
-	}
+	assertOutput(t, OutputFile, "default", "a command piped or run by exec in a container must keep stdout for its result")
 	stdoutTo(pid1Out)
-	if s := Resolve(testID); s.Output != OutputStdout || s.OutputSource != "stdout is the container's log" {
-		t.Errorf("the container's main process: %+v", s)
-	}
+	assertOutput(t, OutputStdout, "stdout is the container's log", "the container's main process")
 	containerMarkers = []string{dir + "/.dockerenv"}
-	if s := Resolve(testID); s.Output != OutputFile {
-		t.Errorf("no marker, no container: %+v", s)
-	}
+	assert.Equal(t, OutputFile, Resolve(testID).Output, "no marker, no container")
 	containerMarkers, containerLog = []string{marker}, dir+"/unreadable"
-	if s := Resolve(testID); s.Output != OutputFile {
-		t.Errorf("PID 1's stdout unreadable: %+v", s)
-	}
+	assert.Equal(t, OutputFile, Resolve(testID).Output, "PID 1's stdout unreadable")
 }
 
 func TestFileOpenFailureFallsBackToStderr(t *testing.T) {
 	dir := t.TempDir() + "/not-a-dir"
-	if err := os.WriteFile(dir, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(dir, []byte("x"), 0o600))
 	t.Setenv("LOG_LEVEL", "")
 	t.Setenv("GOLDEN_LOG_LEVEL", "")
 	out := captureStderr(t, func() {
@@ -294,35 +257,28 @@ func TestFileOpenFailureFallsBackToStderr(t *testing.T) {
 		log.Info("after", "k", "v")
 	})
 	ls := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	if len(ls) < 2 || !strings.Contains(ls[0], "WARN log.fallback") || !strings.Contains(out, "exception.message=mkdir") {
-		t.Errorf("want a text log.fallback line first, got %q", out)
-	}
-	if !strings.Contains(ls[len(ls)-1], "INFO after k=v") {
-		t.Errorf("want the line on stderr as text, got %q", out)
-	}
+	require.GreaterOrEqual(t, len(ls), 2, "want a text log.fallback line first, got %q", out)
+	assert.Contains(t, ls[0], "WARN log.fallback")
+	assert.Contains(t, out, "exception.message=mkdir")
+	assert.Contains(t, ls[len(ls)-1], "INFO after k=v", "want the line on stderr as text")
 }
 
 func captureStderr(t *testing.T, fn func()) string {
 	t.Helper()
 	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	old := os.Stderr
 	os.Stderr = w
 	done := make(chan string)
 	go func() {
 		var b bytes.Buffer
-		if _, err := b.ReadFrom(r); err != nil {
-			t.Error(err)
-		}
+		_, err := b.ReadFrom(r)
+		assert.NoError(t, err)
 		done <- b.String()
 	}()
 	fn()
 	os.Stderr = old
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, w.Close())
 	return <-done
 }
 
@@ -345,9 +301,7 @@ func TestTextRendering(t *testing.T) {
 		"    detail=" + strings.Repeat("x", 81) + "\n" +
 		"14:03:11.482 ERROR sync failed exception.type=logging.stackErr exception.message=boom\n" +
 		"    exception.stacktrace=main.go:1\n        main.go:2\n"
-	if out != want {
-		t.Errorf("text rendering differs\n got: %q\nwant: %q", out, want)
-	}
+	assert.Equal(t, want, out)
 }
 
 func stdoutDevIno() (dev, ino string, ok bool) {

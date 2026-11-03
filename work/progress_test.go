@@ -4,6 +4,9 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestProgressEveryTwentieth(t *testing.T) {
@@ -13,18 +16,14 @@ func TestProgressEveryTwentieth(t *testing.T) {
 		p.Done(1)
 	}
 	all := lines(t, buf)
-	if len(all) != 20 {
-		t.Fatalf("got %d lines, want 20", len(all))
-	}
+	require.Len(t, all, 20)
 	want(t, all[0], "event_name", "job.progress")
 	want(t, all[0], "job.name", "reindex")
 	want(t, all[0], "job.id", p.ID())
 	want(t, all[0], "job.items_done", "5")
 	want(t, all[0], "job.items_total", "100")
 	want(t, all[19], "job.items_done", "100")
-	if len(p.ID()) != 26 {
-		t.Errorf("job.id %q is not a ULID", p.ID())
-	}
+	assert.Len(t, p.ID(), 26, "job.id is not a ULID")
 }
 
 func TestProgressLastItemAlwaysWritten(t *testing.T) {
@@ -33,9 +32,7 @@ func TestProgressLastItemAlwaysWritten(t *testing.T) {
 	p.Done(3)
 	p.Done(4)
 	all := lines(t, buf)
-	if len(all) != 2 {
-		t.Fatalf("got %d lines, want 2: %s", len(all), buf.String())
-	}
+	require.Len(t, all, 2)
 	want(t, all[1], "job.items_done", "7")
 }
 
@@ -45,9 +42,7 @@ func TestProgressSmallTotalEveryItem(t *testing.T) {
 	p.Done(1)
 	p.Done(1)
 	p.Done(1)
-	if n := len(lines(t, buf)); n != 3 {
-		t.Errorf("got %d lines, want 3", n)
-	}
+	assert.Len(t, lines(t, buf), 3)
 }
 
 func TestProgressUnknownTotalByTimeOnly(t *testing.T) {
@@ -58,15 +53,11 @@ func TestProgressUnknownTotalByTimeOnly(t *testing.T) {
 	for range 50 {
 		p.Done(1)
 	}
-	if n := len(lines(t, buf)); n != 0 {
-		t.Fatalf("wrote %d lines before the interval", n)
-	}
+	require.Empty(t, lines(t, buf), "lines before the interval")
 	now = now.Add(ProgressInterval)
 	p.Done(1)
 	all := lines(t, buf)
-	if len(all) != 1 {
-		t.Fatalf("got %d lines, want 1", len(all))
-	}
+	require.Len(t, all, 1)
 	want(t, all[0], "job.items_done", "51")
 	absent(t, all[0], "job.items_total")
 }
@@ -80,8 +71,6 @@ func TestProgressIntervalWithTotal(t *testing.T) {
 	now = now.Add(ProgressInterval)
 	p.Done(1)
 	all := lines(t, buf)
-	if len(all) != 1 {
-		t.Fatalf("got %d lines, want 1", len(all))
-	}
+	require.Len(t, all, 1)
 	want(t, all[0], "job.items_done", "2")
 }

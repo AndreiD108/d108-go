@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSharedTable(t *testing.T) {
@@ -16,13 +19,9 @@ func TestSharedTable(t *testing.T) {
 		Remote: 7, Timeout: 8, Cancelled: 130, Terminated: 143,
 	}
 	for class, code := range want {
-		if got := Code(class); got != code {
-			t.Errorf("Code(%q) = %d, want %d", class, got, code)
-		}
+		assert.Equal(t, code, Code(class), "Code(%q)", class)
 	}
-	if got := Code("unknown"); got != 1 {
-		t.Errorf("Code(unknown) = %d, want 1", got)
-	}
+	assert.Equal(t, 1, Code("unknown"))
 }
 
 func TestClassOf(t *testing.T) {
@@ -39,95 +38,56 @@ func TestClassOf(t *testing.T) {
 		{errors.New("plain"), Internal, 1},
 	}
 	for _, c := range cases {
-		if got := ClassOf(c.err); got != c.want {
-			t.Errorf("ClassOf(%v) = %q, want %q", c.err, got, c.want)
-		}
-		if got := ExitCode(c.err); got != c.code {
-			t.Errorf("ExitCode(%v) = %d, want %d", c.err, got, c.code)
-		}
-		if !Is(c.err, c.want) {
-			t.Errorf("Is(%v, %q) is false", c.err, c.want)
-		}
+		assert.Equal(t, c.want, ClassOf(c.err), "ClassOf(%v)", c.err)
+		assert.Equal(t, c.code, ExitCode(c.err), "ExitCode(%v)", c.err)
+		assert.True(t, Is(c.err, c.want), "Is(%v, %q)", c.err, c.want)
 	}
 }
 
 func TestWrapKeepsCause(t *testing.T) {
 	cause := errors.New("dial tcp: i/o timeout")
 	err := Wrap(cause, Remote, "the server did not answer", "retry in a minute", "attempt", 3)
-	if !errors.Is(err, cause) {
-		t.Error("errors.Is(err, cause) is false")
-	}
-	if err.Error() != "remote: the server did not answer" {
-		t.Errorf("Error() = %q", err.Error())
-	}
-	if From(err).Details["attempt"] != 3 {
-		t.Errorf("Details = %v", From(err).Details)
-	}
+	require.ErrorIs(t, err, cause)
+	require.EqualError(t, err, "remote: the server did not answer")
+	assert.Equal(t, 3, From(err).Details["attempt"])
 }
 
 func TestNewPanicsOnEmptyNextStep(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Error("New with an empty nextStep did not panic")
-		}
-	}()
-	_ = New(Usage, "bad flag", "")
+	assert.Panics(t, func() { _ = New(Usage, "bad flag", "") })
 }
 
 func TestRegister(t *testing.T) {
 	Register("quota", 9)
-	if got := Code("quota"); got != 9 {
-		t.Errorf("Code(quota) = %d", got)
-	}
+	assert.Equal(t, 9, Code("quota"))
 	for _, c := range []struct {
 		class Class
 		code  int
 	}{{"low", 8}, {"high", 126}, {"quota", 10}, {"again", 9}} {
-		func() {
-			defer func() {
-				if recover() == nil {
-					t.Errorf("Register(%q, %d) did not panic", c.class, c.code)
-				}
-			}()
-			Register(c.class, c.code)
-		}()
+		assert.Panics(t, func() { Register(c.class, c.code) }, "Register(%q, %d)", c.class, c.code)
 	}
 }
 
 func TestWriteEnvelope(t *testing.T) {
 	var buf bytes.Buffer
 	err := New(Usage, "unknown format", "use one of json, text", "format", "xml")
-	if werr := Write(&buf, err); werr != nil {
-		t.Fatal(werr)
-	}
+	require.NoError(t, Write(&buf, err))
 	line := buf.String()
-	if strings.Count(line, "\n") != 1 || !strings.HasSuffix(line, "\n") {
-		t.Errorf("envelope is not one line: %q", line)
-	}
+	assert.Equal(t, 1, strings.Count(line, "\n"), "envelope is not one line: %q", line)
+	assert.True(t, strings.HasSuffix(line, "\n"), "envelope is not one line: %q", line)
 	var got map[string]any
-	if jerr := json.Unmarshal(buf.Bytes(), &got); jerr != nil {
-		t.Fatal(jerr)
-	}
-	if got["class"] != "usage" || got["message"] != "unknown format" || got["next_step"] != "use one of json, text" {
-		t.Errorf("envelope = %v", got)
-	}
-	if got["details"].(map[string]any)["format"] != "xml" {
-		t.Errorf("details = %v", got["details"])
-	}
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &got))
+	assert.Equal(t, "usage", got["class"])
+	assert.Equal(t, "unknown format", got["message"])
+	assert.Equal(t, "use one of json, text", got["next_step"])
+	details, _ := got["details"].(map[string]any)
+	assert.Equal(t, "xml", details["format"])
 
 	buf.Reset()
-	if werr := Write(&buf, New(Internal, "x", "y", "bad", func() {})); werr != nil {
-		t.Fatal(werr)
-	}
-	if strings.Contains(buf.String(), "details") {
-		t.Errorf("unencodable details were not dropped: %s", buf.String())
-	}
+	require.NoError(t, Write(&buf, New(Internal, "x", "y", "bad", func() {})))
+	assert.NotContains(t, buf.String(), "details", "unencodable details were not dropped")
 
 	buf.Reset()
-	if werr := Write(&buf, errors.New("boom")); werr != nil {
-		t.Fatal(werr)
-	}
-	if !strings.Contains(buf.String(), `"class":"internal"`) || !strings.Contains(buf.String(), `"cause":"boom"`) {
-		t.Errorf("plain error envelope = %s", buf.String())
-	}
+	require.NoError(t, Write(&buf, errors.New("boom")))
+	assert.Contains(t, buf.String(), `"class":"internal"`)
+	assert.Contains(t, buf.String(), `"cause":"boom"`)
 }

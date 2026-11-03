@@ -5,8 +5,10 @@ package contracttest
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/d108-go/internal/itest"
 )
@@ -26,23 +28,16 @@ func TestOutcomes(t *testing.T) {
 func TestReportReachesTheFailure(t *testing.T) {
 	itest.Test(t)
 	r := check(t, "echo '2: schema: missing body'; exit 1", good)
-	if !r.failed || !strings.Contains(r.msg, "2: schema: missing body") {
-		t.Errorf("message %q", r.msg)
-	}
+	assert.True(t, r.failed)
+	assert.Contains(t, r.msg, "2: schema: missing body")
 }
 
 func TestOneRunOverTheJoinedLines(t *testing.T) {
 	itest.Test(t)
 	out := filepath.Join(t.TempDir(), "seen")
 	r := check(t, `/bin/cat "$1" > `+out, [][]byte{[]byte("a\n"), []byte("b\n")})
-	if r.failed || r.skipped || r.fatal {
-		t.Fatalf("%+v", r)
-	}
+	require.False(t, r.failed || r.skipped || r.fatal, "%+v", r)
 	seen, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(seen) != "a\nb\n" {
-		t.Errorf("logcheck saw %q", seen)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "a\nb\n", string(seen), "what logcheck saw")
 }

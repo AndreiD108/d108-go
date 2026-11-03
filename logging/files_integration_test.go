@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/AndreiD108/d108-go/contracttest"
 	"github.com/AndreiD108/d108-go/identity"
 	"github.com/AndreiD108/d108-go/internal/itest"
@@ -50,7 +52,7 @@ func TestConcurrentProcesses(t *testing.T) {
 	wg.Wait()
 	close(errs)
 	for err := range errs {
-		t.Error(err)
+		require.NoError(t, err, "child")
 	}
 	contracttest.Check(t, fileLines(t, filepath.Join(dir, "golden."+time.Now().UTC().Format("2006-01-02")+".jsonl"), 8*300))
 }

@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // fake is a finished test: Cleanup runs at once with the outcome set.
@@ -28,31 +31,25 @@ func run(outcomes ...bool) *tracker {
 
 func TestEverySkippedFails(t *testing.T) {
 	var out strings.Builder
-	if code := run(true, true).result(0, &out); code != 1 {
-		t.Fatalf("code %d, want 1", code)
-	}
-	if got := out.String(); !strings.Contains(got, "(T0, T1)") || !strings.Contains(got, "they need logcheck on PATH, a, b;") {
-		t.Errorf("report %q, want both tests and the needs once each", got)
-	}
+	require.Equal(t, 1, run(true, true).result(0, &out))
+	assert.Contains(t, out.String(), "(T0, T1)")
+	assert.Contains(t, out.String(), "they need logcheck on PATH, a, b;", "the needs once each")
 }
 
 func TestOneRanPasses(t *testing.T) {
 	var out strings.Builder
-	if code := run(true, false).result(0, &out); code != 0 || out.Len() != 0 {
-		t.Errorf("code %d, report %q; one test ran", code, out.String())
-	}
+	assert.Equal(t, 0, run(true, false).result(0, &out))
+	assert.Empty(t, out.String())
 }
 
 func TestNothingMarkedKeepsTheCode(t *testing.T) {
 	var out strings.Builder
-	if code := run().result(0, &out); code != 0 || out.Len() != 0 {
-		t.Errorf("code %d, report %q; -run may select no integration test", code, out.String())
-	}
+	assert.Equal(t, 0, run().result(0, &out), "-run may select no integration test")
+	assert.Empty(t, out.String())
 }
 
 func TestFailedRunKeepsItsCode(t *testing.T) {
 	var out strings.Builder
-	if code := run(true).result(2, &out); code != 2 || out.Len() != 0 {
-		t.Errorf("code %d, report %q, want the run's own code", code, out.String())
-	}
+	assert.Equal(t, 2, run(true).result(2, &out), "the run's own code")
+	assert.Empty(t, out.String())
 }

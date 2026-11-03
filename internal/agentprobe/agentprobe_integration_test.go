@@ -8,6 +8,9 @@ import (
 	"os"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/AndreiD108/d108-go/internal/itest"
 )
 
@@ -16,22 +19,12 @@ func TestMain(m *testing.M) { os.Exit(itest.Main(m)) }
 func TestDial(t *testing.T) {
 	itest.Test(t)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := Dial(t.Context(), l.Addr().String()); err != nil {
-		t.Errorf("listener not reachable: %v", err)
-	}
+	require.NoError(t, err)
+	assert.NoError(t, Dial(t.Context(), l.Addr().String()), "listener not reachable")
 	addr := l.Addr().String()
-	if err := l.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := Dial(t.Context(), addr); err == nil {
-		t.Error("closed port reachable")
-	}
+	require.NoError(t, l.Close())
+	require.Error(t, Dial(t.Context(), addr), "closed port reachable")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := Dial(ctx, addr); err == nil {
-		t.Error("cancelled ctx reachable")
-	}
+	assert.Error(t, Dial(ctx, addr), "cancelled ctx reachable")
 }

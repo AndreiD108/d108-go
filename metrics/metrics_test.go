@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/metric/noop"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -28,13 +29,7 @@ func TestSetupOffWithoutEndpoint(t *testing.T) {
 	otel.SetMeterProvider(noop.NewMeterProvider())
 
 	shutdown := Setup(context.Background(), identity.New("metrictest"))
-	if Enabled() {
-		t.Error("Enabled with the variable unset")
-	}
-	if _, ok := otel.GetMeterProvider().(*sdkmetric.MeterProvider); ok {
-		t.Error("an SDK provider was installed")
-	}
-	if err := shutdown(context.Background()); err != nil {
-		t.Errorf("shutdown: %v", err)
-	}
+	assert.False(t, Enabled(), "Enabled with the variable unset")
+	assert.IsNotType(t, &sdkmetric.MeterProvider{}, otel.GetMeterProvider(), "an SDK provider was installed")
+	assert.NoError(t, shutdown(context.Background()))
 }

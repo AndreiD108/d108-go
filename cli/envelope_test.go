@@ -2,8 +2,10 @@ package cli_test
 
 import (
 	"context"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/AndreiD108/d108-go/cli/clitest"
 )
@@ -22,51 +24,41 @@ func TestEveryEnvelopeNamesTheCommand(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			_, _, stderr := clitest.Run(t, tree(t), "", c.args...)
-			if details := envelope(t, stderr)["details"].(map[string]any); details["command"] != c.command {
-				t.Errorf("details %v, want command %q", details, c.command)
-			}
+			assert.Equal(t, c.command, envelope(t, stderr)["details"].(map[string]any)["command"], "details.command")
 		})
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, _, stderr := clitest.RunContext(ctx, t, tree(t), "", "wait")
-	if details := envelope(t, stderr)["details"].(map[string]any); details["command"] != "wait" {
-		t.Errorf("cancelled: details %v", details)
-	}
+	assert.Equal(t, "wait", envelope(t, stderr)["details"].(map[string]any)["command"], "cancelled: details.command")
 }
 
 func TestHelpOfAnUnknownCommandIsUsage(t *testing.T) {
 	exit, stdout, stderr := clitest.Run(t, tree(t), "", "help", "nothing")
-	if exit != 2 || stdout != "" {
-		t.Fatalf("exit %d, stdout %q, stderr %q", exit, stdout, stderr)
-	}
+	require.Equal(t, 2, exit, "stderr %q", stderr)
+	require.Empty(t, stdout)
 	env := envelope(t, stderr)
 	details := env["details"].(map[string]any)
 	commands, _ := details["commands"].(map[string]any)
-	if env["class"] != "usage" || details["command"] != "" || details["given"] != "nothing" || commands["doctor"] == nil {
-		t.Errorf("envelope %v", env)
-	}
-	if len(clitest.Lines(t)) != 0 {
-		t.Errorf("help wrote lines: %v", clitest.Lines(t))
-	}
+	assert.Equal(t, "usage", env["class"])
+	assertFields(t, map[string]any{"command": "", "given": "nothing"}, details)
+	assert.NotNil(t, commands["doctor"], "details.commands %v", commands)
+	assert.Empty(t, clitest.Lines(t), "help wrote lines")
 	exit, _, stderr = clitest.Run(t, tree(t), "", "help", "messages", "nothing")
 	details = envelope(t, stderr)["details"].(map[string]any)
 	commands, _ = details["commands"].(map[string]any)
-	if exit != 2 || details["command"] != "messages" || commands["search"] != "Search messages" {
-		t.Errorf("exit %d, details %v", exit, details)
-	}
+	assert.Equal(t, 2, exit)
+	assert.Equal(t, "messages", details["command"])
+	assert.Equal(t, "Search messages", commands["search"])
 	exit, _, stderr = clitest.Run(t, tree(t), "", "help", "messages", "search", "extra")
-	if exit != 0 || !strings.Contains(stderr, "Search messages") {
-		t.Errorf("help of a leaf with extra words: exit %d, %q", exit, stderr)
-	}
+	assert.Equal(t, 0, exit, "help of a leaf with extra words")
+	assert.Contains(t, stderr, "Search messages", "help of a leaf with extra words")
 }
 
 func TestCompleteWithoutArgsIsUsage(t *testing.T) {
 	exit, stdout, stderr := clitest.Run(t, tree(t), "", "__complete")
-	if exit != 2 || stdout != "" || envelope(t, stderr)["class"] != "usage" {
-		t.Errorf("exit %d, stdout %q, stderr %q", exit, stdout, stderr)
-	}
-	if len(clitest.Lines(t)) != 0 {
-		t.Errorf("__complete wrote lines: %v", clitest.Lines(t))
-	}
+	assert.Equal(t, 2, exit)
+	assert.Empty(t, stdout)
+	assert.Equal(t, "usage", envelope(t, stderr)["class"])
+	assert.Empty(t, clitest.Lines(t), "__complete wrote lines")
 }

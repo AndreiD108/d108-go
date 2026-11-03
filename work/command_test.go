@@ -7,10 +7,11 @@ import (
 	"errors"
 	"log/slog"
 	"math"
-	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -40,9 +41,7 @@ func lines(t *testing.T, buf *bytes.Buffer) []map[string]any {
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.UseNumber()
 		var m map[string]any
-		if err := dec.Decode(&m); err != nil {
-			t.Fatalf("decode %s: %v", raw, err)
-		}
+		require.NoError(t, dec.Decode(&m), "decode %s", raw)
 		out = append(out, m)
 	}
 	return out
@@ -51,39 +50,26 @@ func lines(t *testing.T, buf *bytes.Buffer) []map[string]any {
 func lastLine(t *testing.T, buf *bytes.Buffer) map[string]any {
 	t.Helper()
 	all := lines(t, buf)
-	if len(all) == 0 {
-		t.Fatal("nothing was written")
-	}
+	require.NotEmpty(t, all, "nothing was written")
 	return all[len(all)-1]
 }
 
 func want(t *testing.T, got map[string]any, key string, value any) {
 	t.Helper()
 	g, ok := got[key]
-	if !ok {
-		t.Errorf("%s missing in %v", key, got)
+	if !assert.True(t, ok, "%s missing in %v", key, got) {
 		return
 	}
 	if n, isNum := g.(json.Number); isNum {
 		g = n.String()
 	}
-	if s, isStr := value.(string); isStr {
-		if g != s {
-			t.Errorf("%s = %v, want %v", key, g, value)
-		}
-		return
-	}
-	if g != value {
-		t.Errorf("%s = %v, want %v", key, g, value)
-	}
+	assert.Equal(t, value, g, key)
 }
 
 func absent(t *testing.T, got map[string]any, keys ...string) {
 	t.Helper()
 	for _, k := range keys {
-		if v, ok := got[k]; ok {
-			t.Errorf("%s = %v, want absent", k, v)
-		}
+		assert.NotContains(t, got, k)
 	}
 }
 
@@ -109,9 +95,7 @@ func TestCommandRunOK(t *testing.T) {
 	end(nil)
 
 	all := lines(t, buf)
-	if len(all) != 2 {
-		t.Fatalf("got %d lines, want 2: %s", len(all), buf.String())
-	}
+	require.Len(t, all, 2, buf.String())
 	want(t, all[0], "body", "working")
 	want(t, all[0], "command", "index rebuild")
 	want(t, all[0], "index.size", "12")
@@ -125,9 +109,7 @@ func TestCommandRunOK(t *testing.T) {
 	want(t, run, "exit_code", "0")
 	want(t, run, "outcome", "ok")
 	want(t, run, "index.size", "12")
-	if _, ok := run["duration_ms"].(json.Number); !ok {
-		t.Errorf("duration_ms = %v", run["duration_ms"])
-	}
+	assert.IsType(t, json.Number(""), run["duration_ms"], "duration_ms")
 	absent(t, run, "error.type", "exception.type", "exception.message", "trace_id")
 }
 
@@ -172,9 +154,7 @@ func TestCommandEndOnce(t *testing.T) {
 	_, end := Command(context.Background(), log, "x", nil)
 	end(nil)
 	end(errors.New("again"))
-	if n := len(lines(t, buf)); n != 1 {
-		t.Fatalf("got %d lines, want 1", n)
-	}
+	assert.Len(t, lines(t, buf), 1)
 }
 
 func TestAddOutsideUnitDoesNothing(t *testing.T) {
@@ -200,24 +180,16 @@ func TestCommandContinuesTraceparentFromEnv(t *testing.T) {
 	all := lines(t, buf)
 	for _, l := range all {
 		want(t, l, "trace_id", "0af7651916cd43dd8448eb211c80319c")
-		if l["span_id"] == "b7ad6b7169203331" || l["span_id"] == "" {
-			t.Errorf("span_id = %v, want a child span", l["span_id"])
-		}
+		assert.NotEqual(t, "b7ad6b7169203331", l["span_id"], "want a child span")
+		assert.NotEmpty(t, l["span_id"], "want a child span")
 	}
 	spans := exp.GetSpans()
-	if len(spans) != 1 {
-		t.Fatalf("got %d spans", len(spans))
-	}
+	require.Len(t, spans, 1)
 	sp := spans[0]
-	if sp.Parent.SpanID().String() != "b7ad6b7169203331" || !sp.Parent.IsRemote() {
-		t.Errorf("parent = %v", sp.Parent)
-	}
-	if sp.SpanContext.TraceState().String() != "vendor=x" {
-		t.Errorf("tracestate = %q", sp.SpanContext.TraceState().String())
-	}
-	if sp.SpanContext.SpanID().String() != all[1]["span_id"] {
-		t.Errorf("span %s, line %v", sp.SpanContext.SpanID(), all[1]["span_id"])
-	}
+	assert.Equal(t, "b7ad6b7169203331", sp.Parent.SpanID().String(), "parent")
+	assert.True(t, sp.Parent.IsRemote(), "parent is not remote")
+	assert.Equal(t, "vendor=x", sp.SpanContext.TraceState().String(), "tracestate")
+	assert.Equal(t, sp.SpanContext.SpanID().String(), all[1]["span_id"], "the line's span")
 }
 
 func TestCommandSpanCarriesLineAttributes(t *testing.T) {
@@ -235,24 +207,18 @@ func TestCommandSpanCarriesLineAttributes(t *testing.T) {
 
 	run := lastLine(t, buf)
 	spans := exp.GetSpans()
-	if len(spans) != 1 {
-		t.Fatalf("got %d spans", len(spans))
-	}
+	require.Len(t, spans, 1)
 	sp := spans[0]
-	if sp.Name != "index rebuild" || sp.SpanKind != trace.SpanKindInternal {
-		t.Errorf("name %q kind %v", sp.Name, sp.SpanKind)
-	}
-	if sp.Parent.IsValid() {
-		t.Errorf("want a root span, parent %v", sp.Parent)
-	}
+	assert.Equal(t, "index rebuild", sp.Name)
+	assert.Equal(t, trace.SpanKindInternal, sp.SpanKind)
+	assert.False(t, sp.Parent.IsValid(), "want a root span, parent %v", sp.Parent)
 	attrs := map[string]string{}
 	for _, kv := range sp.Attributes {
 		attrs[string(kv.Key)] = kv.Value.String()
 	}
 	for _, key := range []string{"inherited", "command", "args.flags", "index.size", "took", "ids", "cfg.Mode", "db.name", "inline", "dry", "duration_ms", "exit_code", "outcome", "error.type"} {
 		lineVal, ok := run[key]
-		if !ok {
-			t.Errorf("line lacks %s", key)
+		if !assert.True(t, ok, "line lacks %s", key) {
 			continue
 		}
 		var lineStr string
@@ -264,19 +230,13 @@ func TestCommandSpanCarriesLineAttributes(t *testing.T) {
 		default:
 			lineStr = v.(string)
 		}
-		if attrs[key] != lineStr {
-			t.Errorf("span %s = %q, line %q", key, attrs[key], lineStr)
-		}
+		assert.Equal(t, lineStr, attrs[key], "span %s", key)
 	}
-	if _, ok := attrs["exception.type"]; ok {
-		t.Error("exception.type is a span attribute; the exception event carries it")
-	}
-	if sp.Status.Code.String() != "Error" || !strings.Contains(sp.Status.Description, "slow") {
-		t.Errorf("status %v", sp.Status)
-	}
-	if len(sp.Events) != 1 || sp.Events[0].Name != "exception" {
-		t.Errorf("events %v", sp.Events)
-	}
+	assert.NotContains(t, attrs, "exception.type", "the exception event carries it, not a span attribute")
+	assert.Equal(t, "Error", sp.Status.Code.String())
+	assert.Contains(t, sp.Status.Description, "slow")
+	require.Len(t, sp.Events, 1)
+	assert.Equal(t, "exception", sp.Events[0].Name)
 }
 
 func TestSpanAttrsKeepLargeUnsigned(t *testing.T) {
@@ -284,9 +244,7 @@ func TestSpanAttrsKeepLargeUnsigned(t *testing.T) {
 	for _, kv := range spanAttrs([]slog.Attr{slog.Uint64("big", math.MaxUint64), slog.Uint64("small", 7), slog.Uint64("edge", math.MaxInt64)}) {
 		got[string(kv.Key)] = kv.Value.String()
 	}
-	if got["big"] != "18446744073709551615" || got["small"] != "7" || got["edge"] != "9223372036854775807" {
-		t.Errorf("span values %v", got)
-	}
+	assert.Equal(t, map[string]string{"big": "18446744073709551615", "small": "7", "edge": "9223372036854775807"}, got)
 }
 
 func TestOutcomeOf(t *testing.T) {
@@ -302,8 +260,7 @@ func TestOutcomeOf(t *testing.T) {
 		{errors.New("x"), OutcomeError, slog.LevelError},
 	} {
 		o, l := outcomeOf(tc.err)
-		if o != tc.outcome || l != tc.level {
-			t.Errorf("%v: %s %v, want %s %v", tc.err, o, l, tc.outcome, tc.level)
-		}
+		assert.Equal(t, tc.outcome, o, "%v", tc.err)
+		assert.Equal(t, tc.level, l, "%v", tc.err)
 	}
 }

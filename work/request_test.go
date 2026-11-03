@@ -6,6 +6,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
 
@@ -21,9 +23,7 @@ func TestRequestHandledOK(t *testing.T) {
 	end(nil)
 
 	all := lines(t, buf)
-	if len(all) != 2 {
-		t.Fatalf("got %d lines, want 2: %s", len(all), buf.String())
-	}
+	require.Len(t, all, 2, buf.String())
 	want(t, all[0], "body", "looking")
 	want(t, all[0], "rpc.method", "get-plot")
 	want(t, all[0], "caller.id", "sess-1")
@@ -36,9 +36,7 @@ func TestRequestHandledOK(t *testing.T) {
 	want(t, run, "caller.id", "sess-1")
 	want(t, run, "outcome", "ok")
 	want(t, run, "myapp.code", "not_found")
-	if _, ok := run["duration_ms"].(json.Number); !ok {
-		t.Errorf("duration_ms = %v", run["duration_ms"])
-	}
+	assert.IsType(t, json.Number(""), run["duration_ms"], "duration_ms")
 	absent(t, run, "exit_code", "error.type", "exception.type", "exception.message", "http.request.method")
 }
 
@@ -78,9 +76,7 @@ func TestRequestEndOnceAndNilLog(t *testing.T) {
 	_, end := Request(ctx, nil, "x")
 	end(nil)
 	end(errors.New("again"))
-	if n := len(lines(t, buf)); n != 1 {
-		t.Fatalf("got %d lines, want 1", n)
-	}
+	assert.Len(t, lines(t, buf), 1)
 }
 
 func TestRequestContinuesTraceparent(t *testing.T) {
@@ -94,24 +90,17 @@ func TestRequestContinuesTraceparent(t *testing.T) {
 	all := lines(t, buf)
 	for _, l := range all {
 		want(t, l, "trace_id", "0af7651916cd43dd8448eb211c80319c")
-		if l["span_id"] == "b7ad6b7169203331" || l["span_id"] == "" {
-			t.Errorf("span_id = %v, want a child span", l["span_id"])
-		}
+		assert.NotEqual(t, "b7ad6b7169203331", l["span_id"], "want a child span")
+		assert.NotEmpty(t, l["span_id"], "want a child span")
 	}
 	spans := exp.GetSpans()
-	if len(spans) != 1 {
-		t.Fatalf("got %d spans", len(spans))
-	}
+	require.Len(t, spans, 1)
 	sp := spans[0]
-	if sp.Name != "get-plot" || sp.SpanKind != trace.SpanKindServer {
-		t.Errorf("name %q kind %v", sp.Name, sp.SpanKind)
-	}
-	if sp.Parent.SpanID().String() != "b7ad6b7169203331" || !sp.Parent.IsRemote() {
-		t.Errorf("parent = %v", sp.Parent)
-	}
-	if sp.SpanContext.SpanID().String() != all[1]["span_id"] {
-		t.Errorf("span %s, line %v", sp.SpanContext.SpanID(), all[1]["span_id"])
-	}
+	assert.Equal(t, "get-plot", sp.Name)
+	assert.Equal(t, trace.SpanKindServer, sp.SpanKind)
+	assert.Equal(t, "b7ad6b7169203331", sp.Parent.SpanID().String(), "parent")
+	assert.True(t, sp.Parent.IsRemote(), "parent is not remote")
+	assert.Equal(t, sp.SpanContext.SpanID().String(), all[1]["span_id"], "the line's span")
 }
 
 // A request without a usable traceparent is a root even inside the server's own span: the
@@ -124,32 +113,27 @@ func TestRequestBadTraceparentIsRoot(t *testing.T) {
 	defer serverSpan.End()
 	for _, tp := range []string{"", "garbage", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331"} {
 		ctx, end := Request(serverCtx, log, "get-plot", Traceparent(tp), Caller("c"))
-		if ctx.Value(key{}) != "kept" {
-			t.Error("the request ctx lost the server ctx's values")
-		}
+		assert.Equal(t, "kept", ctx.Value(key{}), "the request ctx lost the server ctx's values")
 		Add(ctx, "k", 1)
 		end(failure.New(failure.Timeout, "slow", "wait"))
 	}
 	spans := exp.GetSpans()
-	if len(spans) != 3 {
-		t.Fatalf("got %d spans", len(spans))
-	}
+	require.Len(t, spans, 3)
 	for _, sp := range spans {
-		if sp.Parent.IsValid() || sp.SpanContext.TraceID() == serverSpan.SpanContext().TraceID() {
-			t.Errorf("want a root span, parent %v", sp.Parent)
-		}
+		assert.False(t, sp.Parent.IsValid(), "want a root span, parent %v", sp.Parent)
+		assert.NotEqual(t, serverSpan.SpanContext().TraceID(), sp.SpanContext.TraceID(), "want a root span in its own trace")
 		attrs := map[string]string{}
 		for _, kv := range sp.Attributes {
 			attrs[string(kv.Key)] = kv.Value.String()
 		}
-		if attrs["rpc.method"] != "get-plot" || attrs["caller.id"] != "c" || attrs["k"] != "1" || attrs["outcome"] != "error" || attrs["error.type"] != "timeout" || attrs["duration_ms"] == "" {
-			t.Errorf("span attrs %v", attrs)
+		for k, v := range map[string]string{"rpc.method": "get-plot", "caller.id": "c", "k": "1", "outcome": "error", "error.type": "timeout"} {
+			assert.Equal(t, v, attrs[k], k)
 		}
-		if _, ok := attrs["exception.type"]; ok {
-			t.Error("exception.type is a span attribute; the exception event carries it")
-		}
-		if sp.Status.Code.String() != "Error" || len(sp.Events) != 1 || sp.Events[0].Name != "exception" {
-			t.Errorf("status %v events %v", sp.Status, sp.Events)
+		assert.NotEmpty(t, attrs["duration_ms"])
+		assert.NotContains(t, attrs, "exception.type", "the exception event carries it, not a span attribute")
+		assert.Equal(t, "Error", sp.Status.Code.String())
+		if assert.Len(t, sp.Events, 1) {
+			assert.Equal(t, "exception", sp.Events[0].Name)
 		}
 	}
 	run := lastLine(t, buf)

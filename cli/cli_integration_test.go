@@ -6,6 +6,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/AndreiD108/d108-go/cli/clitest"
 	"github.com/AndreiD108/d108-go/contracttest"
 	"github.com/AndreiD108/d108-go/internal/itest"
@@ -20,8 +22,6 @@ func TestLinesPassLogcheck(t *testing.T) {
 	clitest.Run(t, tree(t), "", "messages", "search", "--format", "xml", "deploy")
 	clitest.Run(t, tree(t), "", "fail", "remote")
 	lines := clitest.Raw(t)
-	if len(lines) != 4 {
-		t.Fatalf("%d lines: %s", len(lines), lines)
-	}
+	require.Len(t, lines, 4, "%s", lines)
 	contracttest.Check(t, lines)
 }

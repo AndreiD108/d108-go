@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/AndreiD108/d108-go/contracttest"
 	"github.com/AndreiD108/d108-go/internal/itest"
 	"github.com/AndreiD108/d108-go/paths"
@@ -30,11 +33,6 @@ type line map[string]any
 func (l line) str(key string) string {
 	s, _ := l[key].(string)
 	return s
-}
-
-func (l line) num(key string) float64 {
-	f, _ := l[key].(float64)
-	return f
 }
 
 type result struct {
@@ -64,8 +62,8 @@ func run(t *testing.T, scenario string, env ...string) result {
 	code := 0
 	if errors.As(err, &exit) {
 		code = exit.ExitCode()
-	} else if err != nil {
-		t.Fatalf("child: %v; stderr: %s", err, stderr.String())
+	} else {
+		require.NoError(t, err, "child stderr: %s", stderr.String())
 	}
 	return result{code: code, lines: readLines(t, filepath.Join(dir, "logs")), stderr: stderr.String(), elapsed: elapsed}
 }
@@ -86,25 +84,19 @@ func cleanEnv() []string {
 func readLines(t *testing.T, dir string) []line {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	var lines []line
 	var raws [][]byte
 	for _, f := range files {
 		data, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		for _, raw := range bytes.Split(bytes.TrimRight(data, "\n"), []byte("\n")) {
 			if len(raw) == 0 {
 				continue
 			}
 			raws = append(raws, append(raw, '\n'))
 			var l line
-			if err := json.Unmarshal(raw, &l); err != nil {
-				t.Fatalf("bad line %q: %v", raw, err)
-			}
+			require.NoError(t, json.Unmarshal(raw, &l), "bad line %q", raw)
 			lines = append(lines, l)
 		}
 	}
@@ -136,9 +128,7 @@ func steps(lines []line) []string {
 
 func last(t *testing.T, lines []line) line {
 	t.Helper()
-	if len(lines) == 0 {
-		t.Fatal("no lines")
-	}
+	require.NotEmpty(t, lines)
 	return lines[len(lines)-1]
 }
 
@@ -151,14 +141,14 @@ func find(lines []line, event string) (line, bool) {
 	return nil, false
 }
 
-func equal(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
+// assertFields checks the keys in want against l; JSON numbers compare as float64.
+func assertFields(t *testing.T, l line, want line) {
+	t.Helper()
+	got := line{}
+	for k := range want {
+		if v, ok := l[k]; ok {
+			got[k] = v
 		}
 	}
-	return true
+	assert.Equal(t, want, got, "line %v", l)
 }
