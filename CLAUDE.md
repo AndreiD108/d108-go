@@ -168,6 +168,10 @@ internal/
 - Directories with their own CLAUDE.md get a folder summary, not a recursive tree.
 - New dependencies: release at least 7 days old, project at least 1,000 GitHub stars and 6 months old. Otherwise write the code in this repo, or ask the user. Private and own repos exempt.
 
+## Go rules
+
+@~/.local/lib/d108/go-rules/kit.md
+
 ## Contract
 
 - `internal/golden/cases.json` and `log-line.schema.json` are copies; edit the sources in
@@ -186,84 +190,11 @@ internal/
 - An attribute whose value is an `error` becomes `exception.type` and `exception.message`
   (plus `exception.stacktrace` when the error has `StackTrace() string`); its key is dropped.
 
-## Go rules
+## Make and test lanes
 
-<!-- house-standard 2044f15 -->
-
-These are not defaults to deviate from: when a capability named below is needed, use the named
-choice.
-
-### Toolchain
-
-- The Go release the house-standard skill's Dependencies section names (the newest stable
-  release at least 2 days old), with its patch, as the `go` directive of `go.mod`. On the
-  desktop `g` installs and switches Go versions.
-- Lint with golangci-lint v2 and run tests through gotestsum, at the releases the same section
-  names (at least 7 days old, built for the chosen Go).
-- Read APIs with `go doc <package-or-symbol>` and the `LSP` tool (gopls) before reaching for
-  Read or Grep. Do not read a dependency's source tree unless both are insufficient.
-
-### Stack
-
-| Need | Use |
-|---|---|
-| CLI framework under the kit | `github.com/spf13/cobra` (the kit wraps it; `pflag` for flags) |
-| HTTP client, JSON | standard library |
-| HTTP router (daemon socket API, HTTP service) | `github.com/go-chi/chi/v5`, from the first route, served by the kit's `httpserver` on a daemon's socket (the kit's `socket`) or a network listener |
-| Postgres | `github.com/jackc/pgx/v5` and `pgx/v5/pgxpool` |
-| SQLite | `modernc.org/sqlite` (pure Go, no cgo) |
-| Crypto | standard library AES-GCM and `crypto/hkdf`; Argon2id from `golang.org/x/crypto`; stored secrets through the kit's `secrets` |
-| Interactive prompts | `charm.land/huh/v2` with `charm.land/lipgloss/v2`; the kit's `cli.ReadSecret` if just asking for secrets |
-| Terminal UI (spinners, progress, lists, full-screen views) | `charm.land/bubbletea/v2` with `charm.land/bubbles/v2` and `charm.land/lipgloss/v2` |
-| Tests | `github.com/stretchr/testify`, `net/http/httptest`, `github.com/testcontainers/testcontainers-go`; the kit's `cli/clitest` for CLI contract tests |
-
-SQL: handwritten queries in the owning store package. No sqlc, sqlx or ORM unless asked.
-
-### Lint
-
-Before a commit: `golangci-lint fmt --diff ./... ; golangci-lint fmt ./... && golangci-lint run ./...`
-(`make lint`; it writes the format fixes). `.golangci.yaml`:
-
-```yaml
-version: "2"
-
-linters:
-  default: none
-  enable:
-    - errcheck
-    - govet
-    - ineffassign
-    - staticcheck
-    - unused
-    - errorlint
-    - bodyclose
-    - noctx
-    - testifylint
-    - revive
-  settings:
-    errcheck:
-      exclude-functions:
-        - (io.Closer).Close
-    revive:
-      rules:
-        - name: exported
-  exclusions:
-    rules:
-      # Test files use net.Listen / net.Dial without contexts.
-      - linters:
-          - noctx
-        path: _test\.go$
-
-formatters:
-  enable:
-    - gofumpt
-    - goimports
-```
-
-### Test lanes
-
-- `unit`: `gotestsum --format pkgname-and-test-fails ./...` (`make test`). Go toolchain only:
-  no Docker, browser, network, running service, live remote or env file.
+- `make` with no target prints the targets (`help` is first): `test`, `test-integration`,
+  `test-race`, `lint`, `fmt`, `tidy`, `sync-contract`. No binary, no install, no `vendor/`: a
+  release is a tag.
 - `integration`: build tag `integration` (`make test-integration`). Controlled fakes only:
   `httptest` servers, fake processes, sanitized recordings, containers through
   testcontainers. A missing dependency is `t.Skip` with a message that names it; the
@@ -272,9 +203,3 @@ formatters:
   (`make test-race`).
 - Tests never touch the user's real config, data or logs: set the `<APP>_*_DIR` variables under
   a temp dir (`paths.TestEnv`).
-
-### Makefile
-
-`make` with no target prints the targets (`help` is first). Targets: `test`, `test-integration`,
-`test-race`, `lint`, `fmt`, `tidy`, `sync-contract`. No binary, no install, no `vendor/`: a
-release is a tag.
