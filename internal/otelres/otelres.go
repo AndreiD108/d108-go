@@ -41,12 +41,17 @@ func DefaultURL(signal string) string {
 	return DefaultEndpoint + "/v1/" + signal
 }
 
-// Endpoint names where the exporters send, for doctor: EndpointVar's value or DefaultEndpoint.
-func Endpoint() (endpoint string, isDefault bool) {
-	if v := os.Getenv(EndpointVar); v != "" {
-		return v, false
+// Endpoint names where signal's exporter sends, for doctor, and the variable that says so ("" for
+// DefaultEndpoint): OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT as is, else EndpointVar's value.
+func Endpoint(signal string) (endpoint, source string) {
+	own := "OTEL_EXPORTER_OTLP_" + strings.ToUpper(signal) + "_ENDPOINT"
+	if v := os.Getenv(own); v != "" {
+		return v, own
 	}
-	return DefaultEndpoint, true
+	if v := os.Getenv(EndpointVar); v != "" {
+		return v, EndpointVar
+	}
+	return DefaultEndpoint, ""
 }
 
 // New returns the resource for id: service.name, service.version, service.instance.id and

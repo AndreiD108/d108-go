@@ -129,9 +129,9 @@ func telemetry(ctx context.Context) Section {
 		agent.Value = "not reachable"
 		agent.Note = "no collector on " + AgentAddr + ": log files stay on this machine, traces and metrics are dropped; install the agent (d108/agent/README.md). " + err.Error()
 	}
-	endpoint, isDefault := otelres.Endpoint()
-	tracing := Item{Key: "tracing", Value: "on", Source: otelres.EndpointVar + "=" + endpoint}
-	if isDefault {
+	endpoint, from := otelres.Endpoint("traces")
+	tracing := Item{Key: "tracing", Value: "on", Source: from + "=" + endpoint}
+	if from == "" {
 		tracing.Source = "default " + endpoint
 	}
 	if !otelres.Enabled() {

@@ -103,6 +103,9 @@ func TestTelemetry(t *testing.T) {
 	t.Setenv(otelres.EndpointVar, "http://collector:4318")
 	s = section(Build(t.Context(), id), "telemetry")
 	assert.Equal(t, otelres.EndpointVar+"=http://collector:4318", s["tracing"].Source)
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://traces:4318/v1/traces")
+	s = section(Build(t.Context(), id), "telemetry")
+	assert.Equal(t, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://traces:4318/v1/traces", s["tracing"].Source, "the signal's own variable wins")
 }
 
 func TestAddSectionsInOrderAndReplace(t *testing.T) {
