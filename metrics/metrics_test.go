@@ -22,14 +22,14 @@ func restoreGlobals(t *testing.T) {
 	})
 }
 
-func TestSetupOffWithoutEndpoint(t *testing.T) {
+func TestSetupOffWhenDisabled(t *testing.T) {
 	defer goleak.VerifyNone(t, goleak.IgnoreCurrent())
 	restoreGlobals(t)
-	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_SDK_DISABLED", "true")
 	otel.SetMeterProvider(noop.NewMeterProvider())
 
 	shutdown := Setup(context.Background(), identity.New("metrictest"))
-	assert.False(t, Enabled(), "Enabled with the variable unset")
+	assert.False(t, Enabled(), "Enabled with OTEL_SDK_DISABLED=true")
 	assert.IsNotType(t, &sdkmetric.MeterProvider{}, otel.GetMeterProvider(), "an SDK provider was installed")
 	assert.NoError(t, shutdown(context.Background()))
 }

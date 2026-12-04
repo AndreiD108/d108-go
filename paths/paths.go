@@ -119,11 +119,12 @@ func (r resolver) tmpRuntime() string {
 // TestEnv returns the variables that put every directory of an app under dir, as NAME=value
 // strings for exec.Cmd.Env or t.Setenv: <PREFIX>_CONFIG_DIR=<dir>/config, _DATA_DIR=<dir>/data,
 // _STATE_DIR=<dir>/state, _LOGS_DIR=<dir>/logs, _CACHE_DIR=<dir>/cache, _RUNTIME_DIR=<dir>/run,
-// plus LOG_OUTPUT=stderr so the run writes no log file. prefix is without the trailing
-// underscore ("MYAPP"). It does not clear what the parent environment carries: an
-// inherited <PREFIX>_LOG_OUTPUT wins over LOG_OUTPUT, and OTEL_* and TRACEPARENT would send
-// the run's spans and trace to the real agent; a harness that builds a child environment
-// strips those first.
+// plus LOG_OUTPUT=stderr so the run writes no log file and OTEL_SDK_DISABLED=true so it sends
+// no spans or metrics to the real agent. prefix is without the trailing underscore ("MYAPP").
+// It does not clear what the parent environment carries: an inherited <PREFIX>_LOG_OUTPUT
+// wins over LOG_OUTPUT, and TRACEPARENT would join the run to the parent's trace; a harness
+// that builds a child environment strips those first. A test of telemetry appends
+// OTEL_SDK_DISABLED= after these.
 func TestEnv(prefix, dir string) []string {
 	if strings.HasSuffix(prefix, "_") {
 		panic(fmt.Sprintf("paths.TestEnv(%q): give the prefix without the trailing underscore", prefix))
@@ -136,5 +137,6 @@ func TestEnv(prefix, dir string) []string {
 		prefix + "_CACHE_DIR=" + filepath.Join(dir, "cache"),
 		prefix + "_RUNTIME_DIR=" + filepath.Join(dir, "run"),
 		"LOG_OUTPUT=stderr",
+		"OTEL_SDK_DISABLED=true",
 	}
 }

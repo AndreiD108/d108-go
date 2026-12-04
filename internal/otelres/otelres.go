@@ -1,11 +1,14 @@
 // Package otelres builds the OTel resource tracing and metrics share, and holds their common
-// on/off switch.
+// on/off switch and default endpoint.
 package otelres
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
+	"strings"
+	"syscall"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -15,12 +18,36 @@ import (
 	"github.com/AndreiD108/d108-go/logging"
 )
 
-// EndpointVar is the variable that turns the trace and metric SDKs on: the OTLP endpoint of
-// the agent, as a URL ("http://127.0.0.1:4318"). Unset means both SDKs stay no-ops.
+// EndpointVar is the OTLP endpoint as a URL; unset or empty, the exporters send to
+// DefaultEndpoint.
 const EndpointVar = "OTEL_EXPORTER_OTLP_ENDPOINT"
 
-// Enabled reports whether EndpointVar is set.
-func Enabled() bool { return os.Getenv(EndpointVar) != "" }
+// DisabledVar set to "true" (any case) keeps both SDKs no-ops.
+const DisabledVar = "OTEL_SDK_DISABLED"
+
+// DefaultEndpoint is the local agent: OTLP over HTTP on the port registered for it.
+const DefaultEndpoint = "http://127.0.0.1:4318"
+
+// Enabled reports whether the SDKs run: always, unless DisabledVar is "true".
+func Enabled() bool { return !strings.EqualFold(strings.TrimSpace(os.Getenv(DisabledVar)), "true") }
+
+// DefaultURL returns DefaultEndpoint's URL for signal ("traces", "metrics") when neither
+// EndpointVar nor the signal's own OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT is set, else "": an
+// exporter option would override those variables.
+func DefaultURL(signal string) string {
+	if os.Getenv(EndpointVar) != "" || os.Getenv("OTEL_EXPORTER_OTLP_"+strings.ToUpper(signal)+"_ENDPOINT") != "" {
+		return ""
+	}
+	return DefaultEndpoint + "/v1/" + signal
+}
+
+// Endpoint names where the exporters send, for doctor: EndpointVar's value or DefaultEndpoint.
+func Endpoint() (endpoint string, isDefault bool) {
+	if v := os.Getenv(EndpointVar); v != "" {
+		return v, false
+	}
+	return DefaultEndpoint, true
+}
 
 // New returns the resource for id: service.name, service.version, service.instance.id and
 // process.pid over the SDK's defaults (telemetry.sdk.*, OTEL_RESOURCE_ATTRIBUTES).
@@ -40,10 +67,16 @@ func New(id identity.Identity) *resource.Resource {
 }
 
 // SetErrorHandler sends the SDK's own errors (an export that failed) to the logger in ctx as
-// WARN lines instead of the SDK's stderr print.
+// WARN lines instead of the SDK's stderr print. A refused connection while both signals use
+// DefaultEndpoint is a DEBUG line: a machine without an agent is normal.
 func SetErrorHandler(ctx context.Context) {
 	log := logging.FromContext(ctx)
+	quietRefused := DefaultURL("traces") != "" && DefaultURL("metrics") != ""
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
-		log.LogAttrs(context.Background(), slog.LevelWarn, "otel sdk error", slog.Any("error", err))
+		level := slog.LevelWarn
+		if quietRefused && errors.Is(err, syscall.ECONNREFUSED) {
+			level = slog.LevelDebug
+		}
+		log.LogAttrs(context.Background(), level, "otel sdk error", slog.Any("error", err))
 	}))
 }

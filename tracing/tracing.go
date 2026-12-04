@@ -1,5 +1,5 @@
-// Package tracing turns the OTel trace SDK on when OTEL_EXPORTER_OTLP_ENDPOINT is set and
-// leaves it a no-op otherwise. The resource comes from the identity, so spans and lines share
+// Package tracing turns the OTel trace SDK on, sending to the local agent unless
+// OTEL_EXPORTER_OTLP_ENDPOINT names another endpoint; OTEL_SDK_DISABLED=true leaves it a no-op. The resource comes from the identity, so spans and lines share
 // service.name, service.version and service.instance.id.
 //
 //	shutdown := tracing.Setup(ctx, id)
@@ -18,9 +18,9 @@ import (
 	"github.com/AndreiD108/d108-go/internal/otelres"
 )
 
-// Setup installs the global TracerProvider and the W3C propagators when
-// OTEL_EXPORTER_OTLP_ENDPOINT is set: OTLP over HTTP with protobuf bodies to that endpoint (the exporter reads the
-// OTEL_EXPORTER_OTLP_* variables), a batch processor, the sampler from OTEL_TRACES_SAMPLER
+// Setup installs the global TracerProvider and the W3C propagators unless OTEL_SDK_DISABLED
+// is true: OTLP over HTTP with protobuf bodies to http://127.0.0.1:4318 or the endpoint the
+// OTEL_EXPORTER_OTLP_* variables name (the exporter reads them), a batch processor, the sampler from OTEL_TRACES_SAMPLER
 // (default: parent-based, always on). SDK errors go to the logger in ctx as WARN lines. The
 // returned function flushes and stops the provider within ctx's deadline; it returns nil when
 // the SDK is off. Setup never fails: when the exporter cannot be built the SDK stays off and
@@ -31,7 +31,11 @@ func Setup(ctx context.Context, id identity.Identity) func(context.Context) erro
 	}
 	otelres.SetErrorHandler(ctx)
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
-	exp, err := otlptracehttp.New(ctx)
+	var opts []otlptracehttp.Option
+	if u := otelres.DefaultURL("traces"); u != "" {
+		opts = append(opts, otlptracehttp.WithEndpointURL(u))
+	}
+	exp, err := otlptracehttp.New(ctx, opts...)
 	if err != nil {
 		otel.Handle(err)
 		return func(context.Context) error { return nil }

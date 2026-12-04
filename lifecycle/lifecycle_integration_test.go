@@ -192,7 +192,7 @@ func TestForcingSignalSetsTheCode(t *testing.T) {
 }
 
 func TestFlushIsBounded(t *testing.T) {
-	r := run(t, "flush", "OTEL_EXPORTER_OTLP_ENDPOINT="+silentEndpoint(t))
+	r := run(t, "flush", "OTEL_EXPORTER_OTLP_ENDPOINT="+silentEndpoint(t), "OTEL_SDK_DISABLED=")
 	require.Equal(t, 0, r.code, "stderr %s", r.stderr)
 	assert.GreaterOrEqual(t, r.elapsed, 1500*time.Millisecond, "the flush bound is 2 s when the grace remainder is below it")
 	assert.LessOrEqual(t, r.elapsed, 6*time.Second, "the flush bound is 2 s when the grace remainder is below it")
@@ -200,7 +200,7 @@ func TestFlushIsBounded(t *testing.T) {
 }
 
 func TestSignalCutsTheFlushAfterADeadlineForce(t *testing.T) {
-	r := run(t, "forcedflush", "OTEL_EXPORTER_OTLP_ENDPOINT="+silentEndpoint(t))
+	r := run(t, "forcedflush", "OTEL_EXPORTER_OTLP_ENDPOINT="+silentEndpoint(t), "OTEL_SDK_DISABLED=")
 	require.Equal(t, 130, r.code, "the signal that cut the flush sets the code")
 	assert.LessOrEqual(t, r.elapsed, 2500*time.Millisecond, "the SIGINT at 600 ms must cut the 2 s flush (uncut runs take 3 s or more)")
 	assertFields(t, last(t, r.lines), line{"reason": "forced", "step": "slow", "exit_code": 0.0})

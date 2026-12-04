@@ -91,14 +91,18 @@ func TestBadSettingIsAnItem(t *testing.T) {
 }
 
 func TestTelemetry(t *testing.T) {
-	t.Setenv(otelres.EndpointVar, "")
+	t.Setenv(otelres.DisabledVar, "true")
 	s := section(Build(t.Context(), id), "telemetry")
 	assert.Equal(t, "off", s["tracing"].Value)
-	assert.Contains(t, s["tracing"].Note, otelres.EndpointVar)
-	t.Setenv(otelres.EndpointVar, "http://127.0.0.1:4318")
+	assert.Equal(t, otelres.DisabledVar+"=true", s["tracing"].Source)
+	t.Setenv(otelres.DisabledVar, "")
+	t.Setenv(otelres.EndpointVar, "")
 	s = section(Build(t.Context(), id), "telemetry")
 	assert.Equal(t, "on", s["tracing"].Value)
-	assert.Equal(t, otelres.EndpointVar+"=http://127.0.0.1:4318", s["tracing"].Source)
+	assert.Equal(t, "default http://127.0.0.1:4318", s["tracing"].Source)
+	t.Setenv(otelres.EndpointVar, "http://collector:4318")
+	s = section(Build(t.Context(), id), "telemetry")
+	assert.Equal(t, otelres.EndpointVar+"=http://collector:4318", s["tracing"].Source)
 }
 
 func TestAddSectionsInOrderAndReplace(t *testing.T) {

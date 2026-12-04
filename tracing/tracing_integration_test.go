@@ -4,10 +4,13 @@ package tracing
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -67,4 +70,29 @@ func otlpReceiver(t *testing.T, path string) (*httptest.Server, *atomic.Int32) {
 	}))
 	t.Cleanup(srv.Close)
 	return srv, &got
+}
+
+// The error handler logs a refused connection at the default endpoint at DEBUG; that needs the
+// exporter's error to unwrap to ECONNREFUSED.
+func TestRefusedExportUnwrapsToECONNREFUSED(t *testing.T) {
+	itest.Test(t)
+	restoreGlobals(t)
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
+	shutdown := Setup(context.Background(), identity.New("tracetest"))
+	var handled []error
+	var mu sync.Mutex
+	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		handled = append(handled, err)
+	}))
+	_, span := otel.Tracer("t").Start(context.Background(), "x")
+	span.End()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	err := shutdown(ctx)
+	mu.Lock()
+	defer mu.Unlock()
+	require.Error(t, errors.Join(append(handled, err)...), "nothing listens on port 1")
+	assert.ErrorIs(t, errors.Join(append(handled, err)...), syscall.ECONNREFUSED)
 }

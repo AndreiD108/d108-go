@@ -1,5 +1,5 @@
-// Package metrics turns the OTel metric SDK on when OTEL_EXPORTER_OTLP_ENDPOINT is set and
-// leaves it a no-op otherwise. Apps make instruments with otel.Meter(name) as usual; the
+// Package metrics turns the OTel metric SDK on, sending to the local agent unless
+// OTEL_EXPORTER_OTLP_ENDPOINT names another endpoint; OTEL_SDK_DISABLED=true leaves it a no-op. Apps make instruments with otel.Meter(name) as usual; the
 // resource is the identity's, the same as tracing's.
 //
 //	shutdown := metrics.Setup(ctx, id)
@@ -21,8 +21,9 @@ import (
 // ExportInterval is how often the periodic reader sends the collected metrics.
 const ExportInterval = 60 * time.Second
 
-// Setup installs the global MeterProvider when OTEL_EXPORTER_OTLP_ENDPOINT is set: OTLP over
-// HTTP with protobuf bodies to that endpoint and a periodic reader every ExportInterval. The returned function
+// Setup installs the global MeterProvider unless OTEL_SDK_DISABLED is true: OTLP over HTTP
+// with protobuf bodies to http://127.0.0.1:4318 or the endpoint the OTEL_EXPORTER_OTLP_*
+// variables name, and a periodic reader every ExportInterval. The returned function
 // collects once more, flushes and stops the provider within ctx's deadline; it returns nil when
 // the SDK is off. Setup never fails: when the exporter cannot be built the SDK stays off and
 // the error goes through the OTel error handler.
@@ -31,7 +32,11 @@ func Setup(ctx context.Context, id identity.Identity) func(context.Context) erro
 		return func(context.Context) error { return nil }
 	}
 	otelres.SetErrorHandler(ctx)
-	exp, err := otlpmetrichttp.New(ctx)
+	var opts []otlpmetrichttp.Option
+	if u := otelres.DefaultURL("metrics"); u != "" {
+		opts = append(opts, otlpmetrichttp.WithEndpointURL(u))
+	}
+	exp, err := otlpmetrichttp.New(ctx, opts...)
 	if err != nil {
 		otel.Handle(err)
 		return func(context.Context) error { return nil }
