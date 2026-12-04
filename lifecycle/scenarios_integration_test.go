@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/otel"
+
 	"github.com/AndreiD108/d108-go/failure"
 	"github.com/AndreiD108/d108-go/identity"
 	"github.com/AndreiD108/d108-go/lifecycle"
@@ -182,9 +184,13 @@ var scenarios = map[string]scenario{
 		return ctx.Err()
 	}},
 	"flush": {fn: func(ctx context.Context, log *slog.Logger) error {
+		_, span := otel.Tracer("t").Start(ctx, "x")
+		span.End()
 		return nil
 	}, opts: []lifecycle.Option{lifecycle.Grace(300 * time.Millisecond)}},
 	"forcedflush": {fn: func(ctx context.Context, log *slog.Logger) error {
+		_, span := otel.Tracer("t").Start(ctx, "x")
+		span.End()
 		lifecycle.OnStop(ctx, "slow", func() error { select {} })
 		go func() {
 			time.Sleep(600 * time.Millisecond)

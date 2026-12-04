@@ -64,11 +64,11 @@ work/                    Units of work (section 4): command.run, request.handled
   env_integration_test.go  TestMain (child dispatch), round trip through a child test process
   progress_test.go       Every twentieth, last item, small totals, unknown total by time, interval with total
 tracing/                 Trace SDK on when OTEL_EXPORTER_OTLP_ENDPOINT is set
-  tracing.go             Setup: OTLP gRPC exporter, batcher, identity resource, W3C propagators; shutdown flushes
+  tracing.go             Setup: OTLP HTTP exporter, batcher, identity resource, W3C propagators; shutdown flushes
   tracing_test.go        Off: no SDK provider, no goroutines
   tracing_integration_test.go  On: provider, propagator fields, bounded shutdown
 metrics/                 Metric SDK, same switch and resource
-  metrics.go             Setup: OTLP gRPC exporter, periodic reader every 60 s; shutdown flushes
+  metrics.go             Setup: OTLP HTTP exporter, periodic reader every 60 s; shutdown flushes
   metrics_test.go        Off: no SDK provider, no goroutines
   metrics_integration_test.go  On: provider, a counter, bounded shutdown
 httpserver/              http.Server with work.HTTP, /healthz, CORS, pprof

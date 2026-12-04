@@ -16,7 +16,7 @@ import (
 )
 
 // EndpointVar is the variable that turns the trace and metric SDKs on: the OTLP endpoint of
-// the agent, as a URL ("http://127.0.0.1:4317"). Unset means both SDKs stay no-ops.
+// the agent, as a URL ("http://127.0.0.1:4318"). Unset means both SDKs stay no-ops.
 const EndpointVar = "OTEL_EXPORTER_OTLP_ENDPOINT"
 
 // Enabled reports whether EndpointVar is set.

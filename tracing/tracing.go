@@ -10,7 +10,7 @@ import (
 	"context"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
@@ -19,7 +19,7 @@ import (
 )
 
 // Setup installs the global TracerProvider and the W3C propagators when
-// OTEL_EXPORTER_OTLP_ENDPOINT is set: OTLP over gRPC to that endpoint (the exporter reads the
+// OTEL_EXPORTER_OTLP_ENDPOINT is set: OTLP over HTTP with protobuf bodies to that endpoint (the exporter reads the
 // OTEL_EXPORTER_OTLP_* variables), a batch processor, the sampler from OTEL_TRACES_SAMPLER
 // (default: parent-based, always on). SDK errors go to the logger in ctx as WARN lines. The
 // returned function flushes and stops the provider within ctx's deadline; it returns nil when
@@ -31,7 +31,7 @@ func Setup(ctx context.Context, id identity.Identity) func(context.Context) erro
 	}
 	otelres.SetErrorHandler(ctx)
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
-	exp, err := otlptracegrpc.New(ctx)
+	exp, err := otlptracehttp.New(ctx)
 	if err != nil {
 		otel.Handle(err)
 		return func(context.Context) error { return nil }

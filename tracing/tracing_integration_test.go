@@ -4,7 +4,10 @@ package tracing
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,4 +39,32 @@ func TestSetupOnWithEndpoint(t *testing.T) {
 	start := time.Now()
 	_ = shutdown(ctx)
 	assert.LessOrEqual(t, time.Since(start), 3*time.Second, "shutdown time")
+}
+
+func TestSetupSendsOTLPOverHTTP(t *testing.T) {
+	itest.Test(t)
+	restoreGlobals(t)
+	srv, got := otlpReceiver(t, "/v1/traces")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", srv.URL)
+
+	shutdown := Setup(context.Background(), identity.New("tracetest"))
+	_, span := otel.Tracer("t").Start(context.Background(), "x")
+	span.End()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, shutdown(ctx))
+	assert.Equal(t, int32(1), got.Load(), "POSTs to /v1/traces with a protobuf body")
+}
+
+// otlpReceiver counts the OTLP/HTTP requests sent to path with a protobuf body.
+func otlpReceiver(t *testing.T, path string) (*httptest.Server, *atomic.Int32) {
+	var got atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == path && r.Header.Get("Content-Type") == "application/x-protobuf" {
+			got.Add(1)
+		}
+		w.Header().Set("Content-Type", "application/x-protobuf")
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &got
 }

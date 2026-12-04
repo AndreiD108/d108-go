@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
 	"github.com/AndreiD108/d108-go/identity"
@@ -22,7 +22,7 @@ import (
 const ExportInterval = 60 * time.Second
 
 // Setup installs the global MeterProvider when OTEL_EXPORTER_OTLP_ENDPOINT is set: OTLP over
-// gRPC to that endpoint and a periodic reader every ExportInterval. The returned function
+// HTTP with protobuf bodies to that endpoint and a periodic reader every ExportInterval. The returned function
 // collects once more, flushes and stops the provider within ctx's deadline; it returns nil when
 // the SDK is off. Setup never fails: when the exporter cannot be built the SDK stays off and
 // the error goes through the OTel error handler.
@@ -31,7 +31,7 @@ func Setup(ctx context.Context, id identity.Identity) func(context.Context) erro
 		return func(context.Context) error { return nil }
 	}
 	otelres.SetErrorHandler(ctx)
-	exp, err := otlpmetricgrpc.New(ctx)
+	exp, err := otlpmetrichttp.New(ctx)
 	if err != nil {
 		otel.Handle(err)
 		return func(context.Context) error { return nil }

@@ -95,10 +95,10 @@ func TestTelemetry(t *testing.T) {
 	s := section(Build(t.Context(), id), "telemetry")
 	assert.Equal(t, "off", s["tracing"].Value)
 	assert.Contains(t, s["tracing"].Note, otelres.EndpointVar)
-	t.Setenv(otelres.EndpointVar, "http://127.0.0.1:4317")
+	t.Setenv(otelres.EndpointVar, "http://127.0.0.1:4318")
 	s = section(Build(t.Context(), id), "telemetry")
 	assert.Equal(t, "on", s["tracing"].Value)
-	assert.Equal(t, otelres.EndpointVar+"=http://127.0.0.1:4317", s["tracing"].Source)
+	assert.Equal(t, otelres.EndpointVar+"=http://127.0.0.1:4318", s["tracing"].Source)
 }
 
 func TestAddSectionsInOrderAndReplace(t *testing.T) {

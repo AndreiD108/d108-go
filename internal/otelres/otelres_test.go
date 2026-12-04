@@ -34,7 +34,7 @@ func TestResourceCarriesTheIdentity(t *testing.T) {
 func TestEnabledFollowsTheEndpointVariable(t *testing.T) {
 	t.Setenv(EndpointVar, "")
 	assert.False(t, Enabled(), "enabled with the variable empty")
-	t.Setenv(EndpointVar, "http://127.0.0.1:4317")
+	t.Setenv(EndpointVar, "http://127.0.0.1:4318")
 	assert.True(t, Enabled(), "disabled with the variable set")
 }
 

@@ -1,6 +1,6 @@
 // Package doctor builds the report behind every tool's `doctor` subcommand (contract.md
 // section 9.2): where the log lines go and why, the level and its source, the current log
-// file, whether the agent answers on 127.0.0.1:4317, whether tracing is on, the version and
+// file, whether the agent answers on 127.0.0.1:4318, whether tracing is on, the version and
 // the instance id. Other packages add sections with Add: config adds the effective settings
 // with their sources, secrets the names of the stored secrets.
 package doctor
@@ -24,7 +24,7 @@ import (
 )
 
 // AgentAddr is the local collector endpoint doctor probes with a TCP connect.
-const AgentAddr = "127.0.0.1:4317"
+const AgentAddr = "127.0.0.1:4318"
 
 // Item is one line of the report: a key, its value, where the value came from, and what to
 // do about it when it is not what the reader wants.
