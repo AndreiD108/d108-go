@@ -161,22 +161,19 @@ func silentEndpoint(t *testing.T) string {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	var conns []net.Conn
-	var mu sync.Mutex
-	go func() {
+	var wg sync.WaitGroup
+	wg.Go(func() {
 		for {
 			c, err := ln.Accept()
 			if err != nil {
 				return
 			}
-			mu.Lock()
 			conns = append(conns, c)
-			mu.Unlock()
 		}
-	}()
+	})
 	t.Cleanup(func() {
 		_ = ln.Close()
-		mu.Lock()
-		defer mu.Unlock()
+		wg.Wait()
 		for _, c := range conns {
 			_ = c.Close()
 		}
