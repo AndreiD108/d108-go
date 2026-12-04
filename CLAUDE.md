@@ -148,8 +148,8 @@ internal/
     agentprobe.go        Dial (one connect, one second bound), Off for tests
     agentprobe_integration_test.go  Dial on a listener, a closed port, a cancelled ctx
   otelres/               Shared by tracing and metrics
-    otelres.go           EndpointVar switch, identity resource over the SDK default, error handler to the logger
-    otelres_test.go      Resource attributes, Enabled, WARN line from the error handler
+    otelres.go           OTEL_SDK_DISABLED switch, default endpoint, identity resource, error handler (refused at default: DEBUG)
+    otelres_test.go      Resource attributes, Enabled, DefaultURL precedence, handler levels
   golden/                Acceptance test against the contract's corpus
     cases.json           Copy of ../d108/golden/cases.json
     log-line.schema.json Copy of ../d108/schema/log-line.schema.json
